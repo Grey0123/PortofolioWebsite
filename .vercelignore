@@ -13,7 +13,13 @@
 # is watching. The real backend deploys separately to Render (Root Directory
 # `api`), which reads the folder straight from GitHub and is unaffected by
 # this file.
-api/
+#
+# The leading slash matters. This file uses .gitignore syntax, where a bare
+# `api/` matches a folder named `api` at ANY depth — including Next.js's own
+# `app/api/` route handlers (e.g. app/api/keepalive, the cron target), which
+# would then silently vanish from every deploy. `/api/` means "the api folder
+# at the project root" only.
+/api/
 
 # Local Python artifacts, in case they ever escape .gitignore.
 **/__pycache__/

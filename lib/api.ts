@@ -16,9 +16,87 @@
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
+// Exported for the keep-alive cron route (app/api/keepalive/route.ts), so the
+// backend URL is still defined in exactly one place.
+export const API_BASE_URL = API_BASE;
+
 // How long Next can serve stale data before re-fetching from FastAPI.
 // 60s is the same value we used when we hit Supabase directly.
 const REVALIDATE_SECONDS = 60;
+
+/* ------------------------------------------------------------------
+ * Failure policy — "soft" vs "hard"
+ *
+ * Option A (the old behaviour, now only for dev and builds): on any failure,
+ * return an empty fallback so the page still renders its layout.
+ *
+ * Option B (production): THROW. This matters because of how ISR works.
+ * When a background revalidation THROWS, Next.js keeps serving the last
+ * page that rendered successfully and simply retries later. When it
+ * RETURNS empty lists instead, Next.js has no way to know anything went
+ * wrong — it caches the empty page as the new truth and serves "No projects
+ * yet" to every visitor until the next successful render.
+ *
+ * That is exactly what happened in Dec 2026: Supabase's free tier paused the
+ * project, FastAPI answered 502, getJson() returned [] and the live site
+ * showed empty Experience / Services / Work sections until someone noticed.
+ * It's the same
+ * lesson as fetchProject() below ("a lie about reality") applied to the
+ * home page.
+ *
+ * Where each option applies:
+ *   - `next dev`                → A (you want to see the layout without the API)
+ *   - `next build`              → A, with a loud log line. A deploy must not
+ *     depend on Render happening to be awake; the empty first cache heals at
+ *     the first runtime revalidation (60 s) once the API answers.
+ *   - runtime revalidation (ISR)→ B. This is the case that bit us.
+ * Set API_SOFT_FAIL=1 to force A everywhere (e.g. a local `next start`
+ * without the backend running).
+ * ------------------------------------------------------------------ */
+// Next sets NEXT_PHASE while `next build` prerenders pages. The literal is the
+// value of PHASE_PRODUCTION_BUILD from "next/constants" — written out here
+// because this file is also imported by a Client Component (Contact.tsx uses
+// submitMessage), and next/constants shouldn't be dragged into the browser.
+const IS_BUILD = process.env.NEXT_PHASE === "phase-production-build";
+const SOFT_FAIL =
+  process.env.NODE_ENV !== "production" ||
+  IS_BUILD ||
+  process.env.API_SOFT_FAIL === "1";
+
+// Render's free tier sleeps after 15 min idle and takes ~30 s to wake (we
+// measured 27.5 s). Two attempts of 28 s with a 2 s pause fit inside the
+// page's 60 s maxDuration (see app/page.tsx). The first attempt is what wakes
+// the server, so even if it times out the second one usually lands.
+const ATTEMPT_TIMEOUT_MS = 28_000;
+const RETRY_PAUSE_MS = 2_000;
+
+/**
+ * fetch() with a per-attempt timeout and ONE retry for the failures that are
+ * typical of a waking free-tier server: network errors, timeouts and 5xx
+ * (Render's edge answers 502 while the instance boots). 4xx is never retried —
+ * a 404 won't turn into a 200 by asking again.
+ */
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit & { next?: { revalidate?: number } },
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+      });
+      if (res.status < 500 || attempt === 2) return res;
+      lastError = new Error(`${res.status} ${res.statusText}`);
+    } catch (err) {
+      lastError = err;
+      if (attempt === 2) break;
+    }
+    await new Promise((r) => setTimeout(r, RETRY_PAUSE_MS));
+  }
+  throw lastError;
+}
 
 /* ------------------------------------------------------------------
  * Wire types (mirror api/schemas.py)
@@ -152,24 +230,35 @@ export type ApiContentBundle = {
  * ------------------------------------------------------------------ */
 
 async function getJson<T>(path: string, fallback: T): Promise<T> {
+  let problem: string;
+  let cause: unknown;
   try {
-    const res = await fetch(`${API_BASE}${path}`, {
+    const res = await fetchWithRetry(`${API_BASE}${path}`, {
       // Next.js extension: cache + revalidate window. Equivalent to
       // `export const revalidate = 60` at the page level, but scoped
       // per-fetch so different endpoints could have different TTLs.
       next: { revalidate: REVALIDATE_SECONDS },
     });
-    if (!res.ok) {
-      console.error(`[api] ${path} returned ${res.status}`);
-      return fallback;
-    }
-    return (await res.json()) as T;
+    if (res.ok) return (await res.json()) as T;
+    // Keep the body: FastAPI puts the real reason in `detail`, e.g.
+    // {"detail":"Supabase error: Name or service not known"} when the
+    // database is paused. Without it the logs only say "502".
+    const body = await res.text().catch(() => "<unreadable body>");
+    problem = `${path} returned ${res.status}: ${body.slice(0, 300)}`;
   } catch (err) {
-    // Most common cause in dev: FastAPI isn't running. Render an empty
-    // state instead of crashing the page so you still see the layout.
-    console.error(`[api] ${path} fetch failed:`, err);
+    // Network error or timeout. Most common cause in dev: FastAPI isn't
+    // running. In production: Render still waking up, or down.
+    problem = `${path} fetch failed (${String(err)})`;
+    cause = err;
+  }
+
+  console.error(`[api] ${problem}`);
+  if (SOFT_FAIL) {
+    // Option A: render an empty state so you still see the layout locally.
     return fallback;
   }
+  // Option B: fail the render so ISR keeps the last good page (see above).
+  throw new Error(`[api] ${problem}`, { cause });
 }
 
 /* ------------------------------------------------------------------
@@ -212,7 +301,9 @@ export async function fetchProject(
   let res: Response;
 
   try {
-    res = await fetch(
+    // fetchWithRetry rides out Render's cold start (one retry on 5xx /
+    // timeout), so a sleeping backend no longer means an error page.
+    res = await fetchWithRetry(
       // encodeURIComponent guards against a slug with characters that would
       // otherwise change the URL's meaning. Our slugs are [a-z0-9-] so this
       // is belt-and-braces — but the day someone hand-edits a slug in the

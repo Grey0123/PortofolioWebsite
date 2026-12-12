@@ -28,6 +28,12 @@ import { fetchContent } from "@/lib/api";
 // this file.
 export const revalidate = 60;
 
+// How long Vercel lets one render of this page run. The default (10 s on
+// older Hobby projects) is shorter than a Render free-tier cold start (~30 s),
+// so a revalidation that hit a sleeping backend was cut off before the API
+// could answer. 60 s covers lib/api.ts's two 28 s attempts.
+export const maxDuration = 60;
+
 export default async function HomePage() {
   const content = await fetchContent();
 

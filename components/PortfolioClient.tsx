@@ -129,9 +129,13 @@ export default function PortfolioClient({
       {/* ---------- Empty state ---------- */}
       {visible.length === 0 && (
         <div className="mt-16 rounded-2xl border border-white/10 bg-white/[0.02] px-8 py-12 text-center text-muted">
+          {/* This text is read by VISITORS, not by you. The old copy ("add a
+              row to `works` in Supabase") was a developer note that went live
+              when the backend was down. Data problems belong in the server
+              logs (lib/api.ts logs every failure); the page stays polite. */}
           <p className="text-lg">
             {works.length === 0
-              ? "No projects in the database yet — add a row to `works` in Supabase to see it appear here."
+              ? "Projects are on their way — check back soon, or say hi below."
               : `Nothing here yet — new ${getCategory(active, categories).label.toLowerCase()} work is on the way.`}
           </p>
           {works.length > 0 && (
