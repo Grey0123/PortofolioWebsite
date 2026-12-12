@@ -90,6 +90,40 @@ export const EMBLEM: EmblemAsset | null = {
 // The emblem turned 28°, large, for the site-wide 404 page (app/not-found.tsx).
 export const EMBLEM_404: string | null = "/media/emblem/emblem-404-obsidian-v1.webp";
 
+// The nebula you land in after falling into the black hole
+// (components/background/BlackHoleContact.tsx, NEBULA_ART = "blender").
+// Same Blender scene as the hero, but UNGRADED — Nebula.blend's own Hubble
+// palette, comet included — so the easter egg feels like a different place.
+//
+// Unlike HERO_VIDEO this is ONE file, not a source list, because it's never
+// shown by a <video> tag: the canvas reads frames from a hidden <video> with
+// drawImage. MP4/H.264 only — on this clip Blender's VP9 came out bigger
+// (1.53 MB vs 0.99 MB at the same quality step) and every browser that can
+// run the canvas scene can decode H.264.
+// `still` is frame 1 of the loop: drawn until the video has a frame, and all
+// that Save-Data / 2G visitors get. null turns the Blender nebula off and
+// the painted plates come back.
+export type FilmAsset = {
+  still: string;
+  video: string | null;
+  width: number;
+  height: number;
+  /** Horizontal focus, 0–1, like CSS `object-position: X% 50%`. Only matters
+   *  when the screen is narrower than 16:9 and the sides get cropped. */
+  focusX: number;
+};
+
+export const EASTER_NEBULA: FilmAsset | null = {
+  still: "/media/easter/nebula-still-960-v1.webp",
+  video: "/media/easter/nebula-loop-960-v1.mp4",
+  width: 960,
+  height: 540,
+  // The young star cluster sits right of centre (~64% across) for most of
+  // the loop. 0.6 keeps it AND the tall central pillar on a portrait phone;
+  // a centred crop (0.5) cut the cluster off at the right edge.
+  focusX: 0.6,
+};
+
 /** Pick the source to load for this viewport + browser, or null if none can play. */
 export function pickVideoSource(
   asset: VideoAsset,

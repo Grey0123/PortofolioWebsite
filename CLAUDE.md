@@ -72,22 +72,35 @@ now goes through FastAPI.
 PortofolioWebsite/
 ├── app/
 │   ├── page.tsx              ← async Server Component; await fetchContent()
-│   └── layout.tsx            ← uses next/font/google (Poppins)
+│   ├── layout.tsx            ← fonts, metadata (SITE_URL, og-image), MotionProvider
+│   ├── not-found.tsx         ← global "Lost in space" 404 (emblem still)
+│   ├── projects/[slug]/      ← per-project page (fetchProject)
+│   └── api/keepalive/route.ts← daily Vercel Cron → API /content (needs CRON_SECRET)
 ├── components/
 │   ├── Header.tsx            ← receives roles/stats/orbit as props
 │   ├── About.tsx             ← skills/experience/education + CandidCarousel
 │   ├── CandidCarousel.tsx    ← auto-rotating photo carousel above About copy
-│   ├── Services.tsx          ← receives services list
+│   ├── Services.tsx          ← receives services list; 3D icon via getIcon3D()
 │   ├── StatsStrip.tsx        ← receives stats list
 │   ├── Contact.tsx           ← receives contact_info + social_links; POST /messages
 │   ├── Portfolio.tsx         ← Server Component; fetches /works itself
 │   ├── PortfolioClient.tsx   ← Client filter UI; AnimatePresence default mode
 │   ├── TechMarquee.tsx       ← orbit hub (3D rAF loop); receives orbit_services
-│   └── hero/RotatingRole.tsx ← receives roles
+│   ├── MotionProvider.tsx    ← <MotionConfig reducedMotion="user"> wrapper
+│   ├── background/
+│   │   ├── HeroBackground.tsx    ← hero layers: VideoBackdrop + stars + scrim
+│   │   ├── VideoBackdrop.tsx     ← poster-first looping video (see lib/media.ts)
+│   │   └── BlackHoleContact.tsx  ← Canvas-2D black hole + nebula easter egg
+│   └── hero/
+│       ├── RotatingRole.tsx  ← receives roles
+│       └── EmblemCore.tsx    ← 3D NG emblem sprite sheet (drag to spin) in the hub
 ├── lib/
 │   ├── api.ts                ← typed fetcher to FastAPI
 │   ├── icons.ts              ← string→IconType registry
+│   ├── icons3d.ts            ← react-icons name → Blender 3D icon webp (ICON_LOOK switch)
+│   ├── media.ts              ← every Blender video/sprite path in one place
 │   └── works.ts              ← Work view-model + categories + toWork()
+├── public/media/             ← Blender renders (hero/, icons/<look>/, emblem/), versioned -vN
 ├── Component/                ← SOURCE art for the nebula easter egg (not served)
 │   ├── *.jpeg                ← hand-added plates, on a flat white matte
 │   └── prep_nebula.py        ← keys the matte to alpha → public/images/nebula/
@@ -200,6 +213,26 @@ NOT `localhost`.
 - **Render free tier sleeps after 15 min idle.** First request after
   sleep takes 30–60s. Acceptable for a portfolio. Uptime pinger or
   paid tier if it becomes annoying.
+- **Supabase free tier pauses after ~7 idle days.** That once blanked every
+  section on the live site. Two defences now: `fetchContent()`/`fetchWorks()`
+  THROW in production (so ISR keeps the last good page instead of caching an
+  empty one), and `vercel.json` runs `/api/keepalive` daily. The route needs
+  `CRON_SECRET` set in Vercel (no `NEXT_PUBLIC_` prefix).
+- **Files in `public/media/` are cached for a year (immutable).** Never
+  overwrite one in place: a new render gets a new name (`-v2`, `-v3`) and the
+  path changes in `lib/media.ts` / `lib/icons3d.ts`. Same name = visitors keep
+  the old file.
+- **Blender source lives outside this repo** in
+  `C:\Github\Blender_Project\PortfolioKit\` (scripts `pk_*.py`, renders,
+  `exports/web/`). Re-render there, then copy into `public/media/` with a
+  bumped version. The emblem sprite is 72 frames, 9×8 grid; frame `i` is at
+  `background-position: col/(cols-1)·100% row/(rows-1)·100%`.
+- **`og:image` needs an absolute URL.** `SITE_URL` in `app/layout.tsx` uses
+  `NEXT_PUBLIC_SITE_URL`, else Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Without
+  both it fell back to `http://localhost:3000` and link previews broke.
+- **3D icons are only for big tiles** (Services, work-card fallback). At chip
+  size (≤ 20 px) a rendered icon turns to mush — keep `getIcon()` there.
+  Font Awesome Free is CC BY 4.0: keep the footer credit.
 - **Repo location: `C:\Github\PortofolioWebsite` (NOT in OneDrive).**
   It used to live under `OneDrive\Documents\Github\` where OneDrive sync
   corrupted `.git/index` (recovery was `del .git\index && git reset`).
@@ -229,6 +262,14 @@ NOT `localhost`.
   `main:app` directly without `api/` being a package.
 - **Windows shell ≠ Unix shell.** Use `copy`/`del`/`Copy-Item`, not
   `cp`/`rm`. Docs in this repo show both.
+- **The easter-egg nebula is the Blender film by default**
+  (`NEBULA_ART = "blender"` in `BlackHoleContact.tsx`, files in
+  `EASTER_NEBULA` in `lib/media.ts`). The ~1 MB loop downloads on the click
+  into the hole — never in `prepare()` — and the 26 KB still (frame 1) covers
+  the gap. The painted-plate notes below only apply with `"painted"`.
+  Inside, the backdrop is a control surface (`LOOK` parallax, hold to `FLY`
+  = 3× playback + streaks), so leaving is the Return button or Esc — don't
+  bring back "click anywhere to return", it would fire on every hold.
 - **Nebula plates must be keyed, not dropped in raw.** The source art in
   `Component/` is JPEG on a flat off-white (247,247,247) matte. The nebula
   scene composites with `screen`/`multiply` on a near-black ground, so a

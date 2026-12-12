@@ -17,21 +17,26 @@
 //   • Integration safety: the canvas never blocks the contact form. In the
 //     hole scene only a cap-shaped button over the visible black circle is
 //     clickable (mock: click within 1.7R). In the nebula scene the backdrop
-//     accepts clicks anywhere (mock behaviour: click anywhere returns) —
-//     the form and its buttons sit above and keep working.
+//     is a control surface instead: pointer/finger = look around (parallax),
+//     press-and-hold = fly faster. Leaving is a Return button or Esc (the
+//     mock's "click anywhere returns" would fire on every hold).
 //   • rAF only runs while the section is on screen (IntersectionObserver);
 //     prefers-reduced-motion gets a single static frame.
 //
 // Textures are baked asynchronously in 40ms steps after mount (mock's
 // _buildNebulaTexAsync) so the first warp lands instantly without jank.
 //
-// The nebula scene also composites four PAINTED plates from
-// public/images/nebula/ over the procedural layers — a full-frame backdrop, a
-// dust ring, a glowing core, and an unused crystal. See the PLATE_* config
-// below for what each one does and why. They load lazily and independently:
-// if none arrive, the scene renders exactly as it did before they existed.
+// What the nebula scene is made of depends on NEBULA_ART (see the config):
+//   • "blender" (default) — the Nebula loop rendered in Blender, drawn from a
+//     hidden <video> into the canvas, with canvas stars/vignette/grain on top.
+//   • "painted" — four PAINTED plates from public/images/nebula/ composited
+//     over the procedural layers: a full-frame backdrop, a dust ring, a
+//     glowing core, and an unused crystal. See the PLATE_* config below.
+// Either way assets load lazily and independently: if none arrive, the
+// scene still renders (stars on near-black) instead of failing.
 
 import { useEffect, useRef, useState } from "react";
+import { EASTER_NEBULA } from "@/lib/media";
 
 /* ============================================================
  * Config
@@ -86,6 +91,64 @@ const PLATE_SRC = {
 type PlateName = keyof typeof PLATE_SRC;
 
 const PLATE_CRYSTAL = false;
+
+/* ------------------------------------------------------------------
+ * Which nebula you land in — Option A vs B
+ *
+ *   "painted" → the painted plates above, plus the synthetic core light,
+ *               ring passes and purple grade tuned around them.
+ *   "blender" → the Nebula rendered in Blender (Nebula.blend — the same
+ *               scene as the hero video, but UNGRADED, in its own Hubble
+ *               palette). A 10 s seamless loop drawn straight into the
+ *               canvas, with a still of its frame 1 until the video plays.
+ *               Files + the null switch live in lib/media.ts (EASTER_NEBULA).
+ *
+ * Why "blender" is the default: it's the site owner's own work; it moves by
+ * itself with real depth (a camera flying through volumes, not flat plates
+ * being panned); and it arrives with no matte to key, so the whole
+ * prep_nebula.py / crystal-blotch problem doesn't exist for it.
+ *
+ * The painted path is untouched — set "painted" (or EASTER_NEBULA = null)
+ * and every plate, ring and core pass comes back exactly as before.
+ * ------------------------------------------------------------------ */
+const NEBULA_ART: "blender" | "painted" = "blender";
+const BLENDER_ART = NEBULA_ART === "blender" && EASTER_NEBULA != null;
+
+// Finishing passes for the Blender film. The painted FINISH below pushes
+// saturation toward purple to unify painted + procedural layers; on a render
+// that already has its own colour that push just stains it, so it's off.
+// A touch of contrast and grain stays: it binds the canvas stars to the film.
+const FINISH_FILM = {
+  contrast: 0.1,
+  saturation: 0,
+  grain: 0.16,
+};
+
+// Nebula controls. A pre-rendered loop can't be steered for real, so both
+// controls fake it with cheap, convincing cues:
+//
+// LOOK — parallax. The pointer (or a dragged finger) sets a target in
+// -1…1; the view eases toward it. The film shifts a little, the canvas star
+// layers shift MORE, scaled by their depth z (0.2 far … 1 near). Different
+// layers moving different amounts is exactly what the eye reads as depth.
+const LOOK = {
+  film: 0.018, // film shift at full deflection, × viewport size
+  stars: 70, // star shift at full deflection, px × layer depth
+  ease: 4, // 1/s: how fast the view catches up (lower = floatier)
+};
+
+// FLY — press and hold (mouse, finger, or ↑). One 0…1 value drives four
+// cues together: the video plays faster (real motion, from the render),
+// the frame pushes in, near stars stretch into radial streaks, and the
+// vignette closes in. Ramps are linear, then smoothstepped, so the boost
+// eases in and out instead of snapping.
+const FLY = {
+  rate: 3, // video playbackRate at full boost
+  push: 0.06, // extra film scale at full boost
+  streak: 0.09, // streak length at full boost, × distance from centre
+  up: 1.6, // 1/s while holding  (~0.6 s to full)
+  down: 1.1, // 1/s after release (~0.9 s back)
+};
 
 // Pointer-stir smoke buffer, DISABLED.
 //
@@ -235,6 +298,15 @@ type Sys = {
   // rather than failing, so a slow network or a 404 can never break the
   // easter egg.
   plates: Partial<Record<PlateName, HTMLImageElement>>;
+  // The Blender loop (BLENDER_ART only). Created on the click into the hole,
+  // never before — see loadVideo().
+  video: HTMLVideoElement | null;
+  // Nebula controls (see LOOK / FLY). look.t* = where the pointer says,
+  // look.x/y = where the view is (eased); ctlT = last control tick.
+  look: { x: number; y: number; tx: number; ty: number };
+  hold: boolean;
+  fly: number;
+  ctlT: number;
   grainPat: CanvasPattern | null;
   lm: Record<string, LayerMotion>;
   dist: Dist[];
@@ -516,6 +588,9 @@ export default function BlackHoleContact({
   // Set by the effect below; lets the click handler guarantee the nebula
   // assets are being prepared even if the visitor jumped straight here.
   const prepareRef = useRef<(() => void) | null>(null);
+  // Same idea for the Blender loop: the click starts its download.
+  const loadVideoRef = useRef<(() => void) | null>(null);
+  const returnRef = useRef<HTMLButtonElement>(null);
 
   const [uiScene, setUiScene] = useState<"hole" | "nebula">("hole");
   const [reduced, setReduced] = useState(false);
@@ -539,7 +614,8 @@ export default function BlackHoleContact({
       last: 0, raf: 0, reduced: prefersReduced, mobile: false,
       nebTex: null, texWip: null, neb: null,
       nebBase: null, smoke: null, tmp: null, smokeInit: false,
-      plates: {},
+      plates: {}, video: null,
+      look: { x: 0, y: 0, tx: 0, ty: 0 }, hold: false, fly: 0, ctlT: 0,
       grainPat: null, lm: {}, dist: [], pvx: 0, pvy: 0,
     };
     sysRef.current = sys;
@@ -677,6 +753,8 @@ export default function BlackHoleContact({
           sys.nebulaBorn = t;
           setUiScene("nebula");
           initNebula();
+          resetControls();
+          playVideo(); // from 0:00, i.e. the same frame the still shows
           nebulaFrame(t);
           return;
         }
@@ -955,14 +1033,22 @@ export default function BlackHoleContact({
     // storing matters — a freshly-loaded image can still cost a synchronous
     // decode on its first drawImage, which would drop a frame right at the
     // moment the warp lands.
+    //
+    // In BLENDER_ART mode there's only one plate: the film's still, stored
+    // under `backdrop`. It's 26 KB, so preloading it near Contact is cheap,
+    // and it guarantees the nebula is never an empty frame while the video
+    // is still on its way.
     const loadPlates = () => {
-      const names = (Object.keys(PLATE_SRC) as PlateName[]).filter(
+      const src: Partial<Record<PlateName, string>> = BLENDER_ART
+        ? { backdrop: EASTER_NEBULA!.still }
+        : PLATE_SRC;
+      const names = (Object.keys(src) as PlateName[]).filter(
         (n) => n !== "crystal" || PLATE_CRYSTAL,
       );
       for (const name of names) {
         const img = new Image();
         img.decoding = "async";
-        img.src = PLATE_SRC[name];
+        img.src = src[name]!;
         const store = () => {
           if (sysRef.current) sys.plates[name] = img;
         };
@@ -973,6 +1059,56 @@ export default function BlackHoleContact({
           else img.onload = store;
         });
       }
+    };
+
+    // The Blender loop (~1 MB). WHEN it loads is the whole design:
+    //   • NOT in prepare(). prepare() fires for everyone who scrolls near
+    //     Contact; a megabyte of video for an easter egg most visitors never
+    //     open is exactly the kind of cost the W1 performance pass removed.
+    //   • On the click (loadVideo via loadVideoRef). The 2.5 s warp is the
+    //     head start — on a normal connection the clip is ready on landing.
+    //   • It PLAYS only when the nebula appears (playVideo), so it starts at
+    //     0:00 — the frame the still shows. If it's late, the still simply
+    //     holds until play() resolves, and the hand-over is invisible.
+    // Save-Data / 2G visitors get the still only (same rule as the hero).
+    const loadVideo = () => {
+      if (!BLENDER_ART || !EASTER_NEBULA?.video || sys.video) return;
+      const conn = (navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }).connection;
+      if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "")) return;
+      const v = document.createElement("video");
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.preload = "auto";
+      // Attributes as well as properties: iOS Safari decides autoplay
+      // eligibility from the attributes.
+      v.setAttribute("muted", "");
+      v.setAttribute("playsinline", "");
+      v.setAttribute("aria-hidden", "true");
+      // Kept in the DOM, 1 px and invisible: some mobile browsers never
+      // advance the frames of a detached <video>, and drawImage would paint
+      // frame 1 forever.
+      v.style.cssText =
+        "position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      v.src = EASTER_NEBULA.video;
+      wrap.appendChild(v);
+      sys.video = v;
+    };
+    loadVideoRef.current = loadVideo;
+    const playVideo = () => {
+      // Autoplay refused (rare for muted video) → the still stays. Never throws.
+      sys.video?.play().catch(() => {});
+    };
+    const pauseVideo = () => sys.video?.pause();
+
+    // Every arrival starts centred and at cruise speed.
+    const resetControls = () => {
+      sys.look.x = sys.look.y = sys.look.tx = sys.look.ty = 0;
+      sys.hold = false;
+      sys.fly = 0;
+      sys.ctlT = 0;
     };
 
     const buildNebulaTexSync = () => {
@@ -1041,6 +1177,28 @@ export default function BlackHoleContact({
       const h = sys.h;
       const neb = sys.neb!;
       const tex = sys.nebTex!;
+
+      // ── controls tick: ease the view toward the pointer, ramp the boost ──
+      // dt is clamped so a tab coming back from the background doesn't jump.
+      const dt = Math.min(Math.max((t - (sys.ctlT || t)) / 1000, 0), 0.05);
+      sys.ctlT = t;
+      const lk = sys.look;
+      // Frame-rate independent easing: the same feel at 60 Hz and 120 Hz.
+      const ke = 1 - Math.exp(-dt * LOOK.ease);
+      lk.x += (lk.tx - lk.x) * ke;
+      lk.y += (lk.ty - lk.y) * ke;
+      const holding = sys.hold && sys.warpOut == null;
+      sys.fly = Math.min(1, Math.max(0, sys.fly + (holding ? FLY.up : -FLY.down) * dt));
+      const fly = sys.fly * sys.fly * (3 - 2 * sys.fly); // smoothstep
+      const vid = sys.video;
+      if (vid) {
+        const rate = 1 + (FLY.rate - 1) * fly;
+        // Only touch playbackRate when it really changes (some browsers do
+        // work on every assignment), but always land exactly on 1.
+        if (Math.abs(vid.playbackRate - rate) > 0.04 || (fly === 0 && vid.playbackRate !== 1)) {
+          vid.playbackRate = rate;
+        }
+      }
 
       if (!sys.nebBase || sys.nebBase.width !== w || sys.nebBase.height !== h) {
         sys.nebBase = document.createElement("canvas");
@@ -1206,169 +1364,212 @@ export default function BlackHoleContact({
       const fx = w * 0.6;
       const fy = h * 0.42;
 
-      // ── ground: painted backdrop, then the procedural wash over it ──
-      // Order matters. The backdrop goes down first as opaque structure; the
-      // procedural `base` wash then goes over it at reduced alpha, which is
-      // what ties the two families together — without it the painting sits
-      // there statically behind moving gas and the seam is obvious.
-      const hasBackdrop = P("backdrop", "plateBg", PLATE_ALPHA.backdrop, {
-        fit: "cover",
-        // The furthest thing in the scene, so it gets the least motion of
-        // anything: no rotation at all (see `noRot`) and a third of the usual
-        // drift. At full drift a cover-fitted plate slides visibly behind the
-        // gas and gives away that it's a flat image being panned.
-        // cover 1.3 leaves margin for that drift plus the breathing scale, so
-        // no frame ever exposes the plate's edge.
-        noRot: true,
-        driftMul: 0.34,
-        cover: 1.3,
-      });
-      L(tex.base, "base", hasBackdrop ? PLATE_ALPHA.proceduralBase : 0.97, 0.12);
+      // F — the Blender film. Draws the current video frame, or the still
+      // until the video has one. Cover-fit like CSS `object-fit: cover` with
+      // `object-position: focusX 50%`, and deliberately NO drift/rotation:
+      // the loop already has its own camera move, and panning a moving shot
+      // on top of that reads as camera shake.
+      const drawFilm = () => {
+        const v = sys.video;
+        // readyState >= 2 (HAVE_CURRENT_DATA) means a decoded frame exists;
+        // before that drawImage(video) paints nothing, so use the still.
+        const live = v && v.readyState >= 2 && v.videoWidth > 0 ? v : null;
+        const img = live ?? sys.plates.backdrop;
+        if (!img) return; // neither has arrived yet: stars on near-black
+        const iw = live ? live.videoWidth : (img as HTMLImageElement).width;
+        const ih = live ? live.videoHeight : (img as HTMLImageElement).height;
+        if (!iw || !ih) return;
+        // Overscan by 2 × LOOK.film so the parallax shift never exposes an
+        // edge, plus the FLY push-in on top.
+        const k = Math.max(w / iw, h / ih) * (1 + 2 * LOOK.film + FLY.push * fly);
+        const dw = iw * k;
+        const dh = ih * k;
+        // (w - dw) is ≤ 0: how much is cropped. focusX picks where the
+        // crop window sits — 0.5 centres it, 0.6 slides it right. The look
+        // offset then moves the film AGAINST the pointer (look right → the
+        // scene slides left), clamped so no edge can ever show.
+        const x0 = (w - dw) * EASTER_NEBULA!.focusX - lk.x * LOOK.film * w;
+        const y0 = (h - dh) / 2 - lk.y * LOOK.film * h;
+        b.drawImage(
+          img,
+          Math.min(0, Math.max(w - dw, x0)),
+          Math.min(0, Math.max(h - dh, y0)),
+          dw, dh,
+        );
+      };
 
-      b.globalCompositeOperation = "screen";
-      if (hasBackdrop) procMix = PLATE_ALPHA.screenMix;
-      L(tex.pink, "pinkA", 0.9, 0.3);
-      L(tex.pink, "pinkB", 0.4, 0.45, { flipX: true });
-      L(tex.pink, "pinkC", 0.32, 0.5, { baseRot: Math.PI, cover: 1.7 });
-      L(tex.cyan, "cyanA", 0.8, 0.38);
-      L(tex.cyan, "cyanB", 0.3, 0.55, { flipY: true, cover: 1.6 });
-      L(tex.ember, "ember", 0.4, 0.5, { flipY: true });
-      L(tex.fil, "fil", 0.65, 0.35, { spin: 0.000012, cx: fx, cy: fy, cover: 2.5 });
-      L(tex.hair, "hair", 0.38, 0.4, { spin: -0.000007, cx: fx, cy: fy, cover: 2.5 });
-      L(tex.white, "white", 0.45, 0.28);
-      L(tex.knots, "knots", 0.45, 0.42);
-      L(tex.knots, "knotsB", 0.3, 0.5, { flipX: true, cover: 1.7 });
-      b.globalCompositeOperation = "multiply";
-      procMix = 1; // dust carves the dark lanes — keep it at full strength
-      L(tex.dust, "dustA", 0.85, 0.5);
-      L(tex.dust2, "dustB", 0.8, 0.58);
-      L(tex.dust2, "fgA", 0.65, 1, { flipX: true, cover: 1.8 });
-
-      // stellar nursery — warm volumetric glow
-      b.globalCompositeOperation = "screen";
-      const pulse = 1 + 0.04 * Math.sin(t * 0.0004);
-
-      // ── painted ring: a dust torus wheeling around the nursery ──
-      // Deliberately drawn AFTER the multiply dust group, not with the earlier
-      // screen layers: the dust passes were crushing it to nothing. Screen
-      // (not source-over) because emission nebulae are additive in reality —
-      // gas glows, it doesn't occlude. Two passes at different scales and
-      // counter-rotations read as depth rather than one flat decal.
-      P("ring", "plateRingA", PLATE_ALPHA.ring, {
-        fit: "span", span: 1.55, cx: fx, cy: fy, spin: 0.0000055,
-      });
-      // The second pass draws at 2.35× viewport width — the most expensive
-      // blit in the frame. Phones drop it; one ring still reads correctly.
-      if (!sys.mobile) {
-        P("ring", "plateRingB", PLATE_ALPHA.ring * 0.55, {
-          fit: "span", span: 2.35, cx: fx, cy: fy, spin: -0.0000031, flipX: true,
+      // ── ground ──
+      // BLENDER_ART: the film IS the nebula — gas, pillars, cluster, its own
+      // stars and parallax are all in the render — so none of the painted
+      // machinery below runs (no plates, ring, core light or purple grade).
+      // Only the canvas stars, vignette and a light finish go on top.
+      if (BLENDER_ART) {
+        drawFilm();
+      } else {
+        // ── ground: painted backdrop, then the procedural wash over it ──
+        // Order matters. The backdrop goes down first as opaque structure; the
+        // procedural `base` wash then goes over it at reduced alpha, which is
+        // what ties the two families together — without it the painting sits
+        // there statically behind moving gas and the seam is obvious.
+        const hasBackdrop = P("backdrop", "plateBg", PLATE_ALPHA.backdrop, {
+          fit: "cover",
+          // The furthest thing in the scene, so it gets the least motion of
+          // anything: no rotation at all (see `noRot`) and a third of the usual
+          // drift. At full drift a cover-fitted plate slides visibly behind the
+          // gas and gives away that it's a flat image being panned.
+          // cover 1.3 leaves margin for that drift plus the breathing scale, so
+          // no frame ever exposes the plate's edge.
+          noRot: true,
+          driftMul: 0.34,
+          cover: 1.3,
         });
-      }
+        L(tex.base, "base", hasBackdrop ? PLATE_ALPHA.proceduralBase : 0.97, 0.12);
 
-      // NOTE: the painted core plate used to draw here. It moved down to the
-      // central-light block, after the backdrop's second pass — drawn here its
-      // detail was being flattened by that pass, which is what made the core
-      // read as a featureless glow.
-      if (PLATE_CRYSTAL) {
-        P("crystal", "plateCrystal", PLATE_ALPHA.crystal * pulse, {
-          fit: "span", span: 0.34, cx: fx, cy: fy, spin: 0.0000024,
+        b.globalCompositeOperation = "screen";
+        if (hasBackdrop) procMix = PLATE_ALPHA.screenMix;
+        L(tex.pink, "pinkA", 0.9, 0.3);
+        L(tex.pink, "pinkB", 0.4, 0.45, { flipX: true });
+        L(tex.pink, "pinkC", 0.32, 0.5, { baseRot: Math.PI, cover: 1.7 });
+        L(tex.cyan, "cyanA", 0.8, 0.38);
+        L(tex.cyan, "cyanB", 0.3, 0.55, { flipY: true, cover: 1.6 });
+        L(tex.ember, "ember", 0.4, 0.5, { flipY: true });
+        L(tex.fil, "fil", 0.65, 0.35, { spin: 0.000012, cx: fx, cy: fy, cover: 2.5 });
+        L(tex.hair, "hair", 0.38, 0.4, { spin: -0.000007, cx: fx, cy: fy, cover: 2.5 });
+        L(tex.white, "white", 0.45, 0.28);
+        L(tex.knots, "knots", 0.45, 0.42);
+        L(tex.knots, "knotsB", 0.3, 0.5, { flipX: true, cover: 1.7 });
+        b.globalCompositeOperation = "multiply";
+        procMix = 1; // dust carves the dark lanes — keep it at full strength
+        L(tex.dust, "dustA", 0.85, 0.5);
+        L(tex.dust2, "dustB", 0.8, 0.58);
+        L(tex.dust2, "fgA", 0.65, 1, { flipX: true, cover: 1.8 });
+
+        // stellar nursery — warm volumetric glow
+        b.globalCompositeOperation = "screen";
+        const pulse = 1 + 0.04 * Math.sin(t * 0.0004);
+
+        // ── painted ring: a dust torus wheeling around the nursery ──
+        // Deliberately drawn AFTER the multiply dust group, not with the earlier
+        // screen layers: the dust passes were crushing it to nothing. Screen
+        // (not source-over) because emission nebulae are additive in reality —
+        // gas glows, it doesn't occlude. Two passes at different scales and
+        // counter-rotations read as depth rather than one flat decal.
+        P("ring", "plateRingA", PLATE_ALPHA.ring, {
+          fit: "span", span: 1.55, cx: fx, cy: fy, spin: 0.0000055,
         });
-      }
-      // Ambient warmth only — the broad, low wash that says "there is a light
-      // somewhere in here". The light ITSELF is drawn much later, after the
-      // backdrop's second pass. Keeping the two apart is the whole trick: a
-      // wash this wide can't read as a source, and a source drawn this early
-      // gets dimmed by everything that follows.
-      const cg1 = b.createRadialGradient(fx, fy, 0, fx, fy, h * 0.55 * pulse);
-      cg1.addColorStop(0, `rgba(242,190,178,${0.22 * CORE.ambient})`);
-      cg1.addColorStop(0.4, `rgba(216,158,156,${0.08 * CORE.ambient})`);
-      cg1.addColorStop(1, "rgba(216,158,156,0)");
-      b.fillStyle = cg1;
-      b.fillRect(0, 0, w, h);
-      b.globalCompositeOperation = "multiply";
-      L(tex.dust2, "coreDust", 0.45, 0.62, { cover: 1.5, baseRot: 0.6 });
+        // The second pass draws at 2.35× viewport width — the most expensive
+        // blit in the frame. Phones drop it; one ring still reads correctly.
+        if (!sys.mobile) {
+          P("ring", "plateRingB", PLATE_ALPHA.ring * 0.55, {
+            fit: "span", span: 2.35, cx: fx, cy: fy, spin: -0.0000031, flipX: true,
+          });
+        }
 
-      // ── backdrop, second pass: re-assert the painting OVER the gas ──
-      // This is the pass that actually makes the plate visible (see the
-      // PLATE_ALPHA comment). Same drift key as the ground pass — "plateBg" —
-      // so both passes move as one plate rather than sliding against each
-      // other, which would read as a double exposure. It goes before the
-      // overlay/saturation/grain finishing on purpose: those passes then treat
-      // the painting and the gas as one image, which is what stops the photo
-      // from looking pasted on.
-      b.globalCompositeOperation = "source-over";
-      P("backdrop", "plateBg", PLATE_ALPHA.backdropTop, {
-        fit: "cover", noRot: true, driftMul: 0.34, cover: 1.3,
-      });
+        // NOTE: the painted core plate used to draw here. It moved down to the
+        // central-light block, after the backdrop's second pass — drawn here its
+        // detail was being flattened by that pass, which is what made the core
+        // read as a featureless glow.
+        if (PLATE_CRYSTAL) {
+          P("crystal", "plateCrystal", PLATE_ALPHA.crystal * pulse, {
+            fit: "span", span: 0.34, cx: fx, cy: fy, spin: 0.0000024,
+          });
+        }
+        // Ambient warmth only — the broad, low wash that says "there is a light
+        // somewhere in here". The light ITSELF is drawn much later, after the
+        // backdrop's second pass. Keeping the two apart is the whole trick: a
+        // wash this wide can't read as a source, and a source drawn this early
+        // gets dimmed by everything that follows.
+        const cg1 = b.createRadialGradient(fx, fy, 0, fx, fy, h * 0.55 * pulse);
+        cg1.addColorStop(0, `rgba(242,190,178,${0.22 * CORE.ambient})`);
+        cg1.addColorStop(0.4, `rgba(216,158,156,${0.08 * CORE.ambient})`);
+        cg1.addColorStop(1, "rgba(216,158,156,0)");
+        b.fillStyle = cg1;
+        b.fillRect(0, 0, w, h);
+        b.globalCompositeOperation = "multiply";
+        L(tex.dust2, "coreDust", 0.45, 0.62, { cover: 1.5, baseRot: 0.6 });
 
-      // ── the central light ──
-      // Drawn LAST, after the backdrop's second pass, so nothing dims it.
-      //
-      // The design rule here: at a glance this should read as "a light", but
-      // looking closely it must resolve into STRUCTURE — knots of gas and a
-      // star cluster, the way backdrop.jpg's core does. A smooth radial
-      // gradient fails that test: it reads as a light from across the room and
-      // as a blurry white circle up close. So the bulk of the core is the
-      // painted core-glow plate, which has real filament detail, and the
-      // gradients are pulled right back to doing only what a painting can't:
-      // supplying the hot centre and the bloom around it.
+        // ── backdrop, second pass: re-assert the painting OVER the gas ──
+        // This is the pass that actually makes the plate visible (see the
+        // PLATE_ALPHA comment). Same drift key as the ground pass — "plateBg" —
+        // so both passes move as one plate rather than sliding against each
+        // other, which would read as a double exposure. It goes before the
+        // overlay/saturation/grain finishing on purpose: those passes then treat
+        // the painting and the gas as one image, which is what stops the photo
+        // from looking pasted on.
+        b.globalCompositeOperation = "source-over";
+        P("backdrop", "plateBg", PLATE_ALPHA.backdropTop, {
+          fit: "cover", noRot: true, driftMul: 0.34, cover: 1.3,
+        });
 
-      // Breathing. Two detuned sines rather than one, so the throb never
-      // settles into an obvious beat — a single sine reads as a pulsing UI
-      // element, two read as something alive.
-      const corePulse =
-        1 + 0.17 * Math.sin(t * 0.00042) + 0.08 * Math.sin(t * 0.00097 + 1.7);
+        // ── the central light ──
+        // Drawn LAST, after the backdrop's second pass, so nothing dims it.
+        //
+        // The design rule here: at a glance this should read as "a light", but
+        // looking closely it must resolve into STRUCTURE — knots of gas and a
+        // star cluster, the way backdrop.jpg's core does. A smooth radial
+        // gradient fails that test: it reads as a light from across the room and
+        // as a blurry white circle up close. So the bulk of the core is the
+        // painted core-glow plate, which has real filament detail, and the
+        // gradients are pulled right back to doing only what a painting can't:
+        // supplying the hot centre and the bloom around it.
 
-      // Painted core, moved here from before the backdrop pass so its detail
-      // isn't flattened by it. `screen` keeps its dark filaments dark, which
-      // is exactly the structure that survives zooming in.
-      b.globalCompositeOperation = "screen";
-      P("coreGlow", "plateCore", PLATE_ALPHA.coreGlow * corePulse, {
-        fit: "span", span: 1.05, cx: fx - w * 0.035, cy: fy + h * 0.03, spin: -0.0000018,
-      });
+        // Breathing. Two detuned sines rather than one, so the throb never
+        // settles into an obvious beat — a single sine reads as a pulsing UI
+        // element, two read as something alive.
+        const corePulse =
+          1 + 0.17 * Math.sin(t * 0.00042) + 0.08 * Math.sin(t * 0.00097 + 1.7);
 
-      // `lighter` is straight additive: light adds to what's behind it, so the
-      // painted detail still shows through the falloff instead of being
-      // painted over.
-      b.globalCompositeOperation = "lighter";
+        // Painted core, moved here from before the backdrop pass so its detail
+        // isn't flattened by it. `screen` keeps its dark filaments dark, which
+        // is exactly the structure that survives zooming in.
+        b.globalCompositeOperation = "screen";
+        P("coreGlow", "plateCore", PLATE_ALPHA.coreGlow * corePulse, {
+          fit: "span", span: 1.05, cx: fx - w * 0.035, cy: fy + h * 0.03, spin: -0.0000018,
+        });
 
-      // Rays first, so the hot centre lands on top of where they converge and
-      // hides their common origin — otherwise you can see the wedges meeting
-      // at a point. Reach breathes with the pulse; alpha breathes harder, so
-      // the throb reads as brightness rather than as the whole thing scaling.
-      if (tex.rays) {
-        const reach = h * CORE.rayReach * (1 + (corePulse - 1) * 0.35);
-        b.save();
-        b.globalAlpha = Math.min(1, CORE.rayAlpha * corePulse);
-        b.translate(fx, fy);
-        b.rotate(t * CORE.raySpin);
-        b.drawImage(tex.rays, -reach, -reach, reach * 2, reach * 2);
-        b.restore();
+        // `lighter` is straight additive: light adds to what's behind it, so the
+        // painted detail still shows through the falloff instead of being
+        // painted over.
+        b.globalCompositeOperation = "lighter";
+
+        // Rays first, so the hot centre lands on top of where they converge and
+        // hides their common origin — otherwise you can see the wedges meeting
+        // at a point. Reach breathes with the pulse; alpha breathes harder, so
+        // the throb reads as brightness rather than as the whole thing scaling.
+        if (tex.rays) {
+          const reach = h * CORE.rayReach * (1 + (corePulse - 1) * 0.35);
+          b.save();
+          b.globalAlpha = Math.min(1, CORE.rayAlpha * corePulse);
+          b.translate(fx, fy);
+          b.rotate(t * CORE.raySpin);
+          b.drawImage(tex.rays, -reach, -reach, reach * 2, reach * 2);
+          b.restore();
+          b.globalAlpha = 1;
+        }
+
+        // Bloom: wide and weak. Its job is atmosphere around the core, not the
+        // core itself — at higher alpha this is the "big sphere of light" that
+        // swallows all the painted detail underneath.
+        const bloom = b.createRadialGradient(fx, fy, 0, fx, fy, h * CORE.bloom * corePulse);
+        bloom.addColorStop(0, `rgba(255,226,180,${0.2 * corePulse})`);
+        bloom.addColorStop(0.35, `rgba(248,186,140,${0.07 * corePulse})`);
+        bloom.addColorStop(1, "rgba(240,170,120,0)");
+        b.fillStyle = bloom;
+        b.fillRect(0, 0, w, h);
+
+        // Hot centre: small. This is the only part allowed to clip to white, and
+        // it's roughly the size of the star cluster drawn over it later — so
+        // what you see up close is stars in a bright knot, not a white disc.
+        const sphere = b.createRadialGradient(fx, fy, 0, fx, fy, h * CORE.sphere * corePulse);
+        sphere.addColorStop(0, `rgba(255,252,244,${0.8 * corePulse})`);
+        sphere.addColorStop(0.35, `rgba(255,236,198,${0.42 * corePulse})`);
+        sphere.addColorStop(0.7, `rgba(252,206,146,${0.16 * corePulse})`);
+        sphere.addColorStop(1, "rgba(248,190,130,0)");
+        b.fillStyle = sphere;
+        b.fillRect(0, 0, w, h);
+
         b.globalAlpha = 1;
       }
-
-      // Bloom: wide and weak. Its job is atmosphere around the core, not the
-      // core itself — at higher alpha this is the "big sphere of light" that
-      // swallows all the painted detail underneath.
-      const bloom = b.createRadialGradient(fx, fy, 0, fx, fy, h * CORE.bloom * corePulse);
-      bloom.addColorStop(0, `rgba(255,226,180,${0.2 * corePulse})`);
-      bloom.addColorStop(0.35, `rgba(248,186,140,${0.07 * corePulse})`);
-      bloom.addColorStop(1, "rgba(240,170,120,0)");
-      b.fillStyle = bloom;
-      b.fillRect(0, 0, w, h);
-
-      // Hot centre: small. This is the only part allowed to clip to white, and
-      // it's roughly the size of the star cluster drawn over it later — so
-      // what you see up close is stars in a bright knot, not a white disc.
-      const sphere = b.createRadialGradient(fx, fy, 0, fx, fy, h * CORE.sphere * corePulse);
-      sphere.addColorStop(0, `rgba(255,252,244,${0.8 * corePulse})`);
-      sphere.addColorStop(0.35, `rgba(255,236,198,${0.42 * corePulse})`);
-      sphere.addColorStop(0.7, `rgba(252,206,146,${0.16 * corePulse})`);
-      sphere.addColorStop(1, "rgba(248,190,130,0)");
-      b.fillStyle = sphere;
-      b.fillRect(0, 0, w, h);
-
-      b.globalAlpha = 1;
 
       // local-contrast + chroma restoration + grain
       //
@@ -1377,15 +1578,18 @@ export default function BlackHoleContact({
       // saturation pass is what pushes the frame magenta relative to
       // backdrop.jpg, so if the colour is drifting from the reference, that's
       // the number to pull down first.
+      const fin = BLENDER_ART ? FINISH_FILM : FINISH;
       b.globalCompositeOperation = "overlay";
-      b.globalAlpha = FINISH.contrast;
+      b.globalAlpha = fin.contrast;
       b.drawImage(nebBase, 0, 0);
-      b.globalCompositeOperation = "saturation";
-      b.globalAlpha = FINISH.saturation;
-      b.fillStyle = "hsl(285, 85%, 55%)";
-      b.fillRect(0, 0, w, h);
+      if (fin.saturation > 0) {
+        b.globalCompositeOperation = "saturation";
+        b.globalAlpha = fin.saturation;
+        b.fillStyle = "hsl(285, 85%, 55%)";
+        b.fillRect(0, 0, w, h);
+      }
       b.globalCompositeOperation = "soft-light";
-      b.globalAlpha = FINISH.grain;
+      b.globalAlpha = fin.grain;
       if (!sys.grainPat) sys.grainPat = b.createPattern(tex.grain, "repeat");
       if (sys.grainPat) {
         b.fillStyle = sys.grainPat;
@@ -1453,25 +1657,45 @@ export default function BlackHoleContact({
       // composite instead — otherwise the frame would be a blank canvas.
       ctx.drawImage(SMOKE_STIR ? smoke : nebBase, 0, 0);
 
-      // vignette
-      const vg = ctx.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, w * 0.72);
+      // vignette — closes in while flying (tunnel vision sells speed)
+      const vg = ctx.createRadialGradient(w / 2, h / 2, h * (0.3 - 0.08 * fly), w / 2, h / 2, w * 0.72);
       vg.addColorStop(0, "rgba(0,0,0,0)");
-      vg.addColorStop(1, "rgba(1,2,8,0.32)");
+      vg.addColorStop(1, `rgba(1,2,8,${0.32 + 0.3 * fly})`);
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, w, h);
 
       // parallax star layers + young cluster + bright stars
+      // camX/camY = the slow automatic drift + the LOOK offset. Every layer
+      // multiplies it by its depth z, which is where the parallax comes from.
       ctx.globalCompositeOperation = "lighter";
-      const camX = Math.sin(t * 0.00006) * 42;
-      const camY = Math.cos(t * 0.00005) * 26;
+      const camX = Math.sin(t * 0.00006) * 42 + lk.x * LOOK.stars;
+      const camY = Math.cos(t * 0.00005) * 26 + lk.y * LOOK.stars * 0.6;
+      const streak = FLY.streak * fly;
       for (const s of neb.stars) {
         const tw = 0.78 + 0.22 * Math.sin(t / 1100 + s.tw);
         const px = (((s.x - camX * s.z) % w) + w) % w;
         const py = (((s.y - camY * s.z) % h) + h) % h;
+        // Flying: mid + near stars become streaks pointing away from the
+        // centre — the classic "jump to lightspeed" read. Far stars (z 0.2)
+        // stay dots: they're 980 of the ~1,560, and at that depth real
+        // motion blur would be negligible anyway.
+        if (streak > 0.002 && s.z >= 0.5) {
+          const len = streak * s.z;
+          ctx.strokeStyle = `rgba(${s.col},${s.al * tw})`;
+          ctx.lineWidth = s.s;
+          ctx.beginPath();
+          ctx.moveTo(px - (px - w / 2) * len, py - (py - h / 2) * len);
+          ctx.lineTo(px, py);
+          ctx.stroke();
+          continue;
+        }
         ctx.fillStyle = `rgba(${s.col},${s.al * tw})`;
         ctx.fillRect(px, py, s.s, s.s);
       }
-      for (const s of neb.cluster) {
+      // The canvas cluster marks the painted scene's light source at (fx, fy).
+      // The film has its own cluster, which moves with its camera — a second,
+      // fixed one would sit in the wrong place, so it's skipped there.
+      for (const s of BLENDER_ART ? [] : neb.cluster) {
         const tw = 0.7 + 0.3 * Math.sin(t / 1300 + s.tw);
         const px = s.x - camX * 0.8;
         const py = s.y - camY * 0.8;
@@ -1544,6 +1768,7 @@ export default function BlackHoleContact({
           }
           if (k >= 1) {
             sys.warpOut = null;
+            pauseVideo(); // keeps its place; a second visit resumes from here
             sys.scene = "hole";
             sys.holeBorn = performance.now();
             setUiScene("hole");
@@ -1557,14 +1782,18 @@ export default function BlackHoleContact({
         holeFrame(t);
       }
     };
+    // The video follows the rAF loop: nobody is looking at frames we don't
+    // draw, so there's no reason to keep decoding them.
     const start = () => {
       if (sys.raf || sys.reduced) return;
       sys.last = 0;
       sys.raf = requestAnimationFrame(frame);
+      if (sys.scene === "nebula") playVideo();
     };
     const stop = () => {
       if (sys.raf) cancelAnimationFrame(sys.raf);
       sys.raf = 0;
+      pauseVideo();
     };
     const staticFrame = () => {
       resize();
@@ -1620,11 +1849,77 @@ export default function BlackHoleContact({
     window.addEventListener("pointermove", onMove, { passive: true });
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && sys.scene === "nebula" && sys.warpOut == null) {
+      if (sys.scene !== "nebula") return;
+      if (e.key === "Escape" && sys.warpOut == null) {
+        sys.hold = false;
         sys.warpOut = performance.now(); // start the return animation
       }
+      // ↑ = hold to fly, for keyboard users. Not Space: focus sits on the
+      // Return button, and Space would press it.
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        sys.hold = true;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "ArrowUp") sys.hold = false;
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+
+    // ── nebula controls: LOOK (pointer / finger) + hold to FLY ──
+    // On the wrapper, which only takes pointer events in the nebula scene
+    // (it's pointer-events-none over the contact form).
+    const lookAt = (e: PointerEvent) => {
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+      sys.look.tx = clamp((e.clientX / window.innerWidth) * 2 - 1);
+      sys.look.ty = clamp((e.clientY / window.innerHeight) * 2 - 1);
+    };
+    const onLookMove = (e: PointerEvent) => {
+      if (sys.scene !== "nebula") return;
+      // A mouse steers just by hovering. A finger only has a position
+      // while it's touching, so touch/pen steer while pressed.
+      if (e.pointerType === "mouse" || sys.hold) lookAt(e);
+    };
+    const onHoldStart = (e: PointerEvent) => {
+      if (sys.scene !== "nebula" || sys.warpOut != null || e.button !== 0) return;
+      if ((e.target as Element).closest("button")) return; // Return button
+      sys.hold = true;
+      lookAt(e);
+      // Capture: the release still reaches us if the pointer ends up outside
+      // the window, so the boost can't get stuck on.
+      try {
+        wrap.setPointerCapture(e.pointerId);
+      } catch {
+        /* old browsers: no capture, pointerup still usually arrives */
+      }
+    };
+    const onHoldEnd = (e: PointerEvent) => {
+      sys.hold = false;
+      // A lifted finger has no position — drift back to centre. A mouse
+      // keeps steering from wherever it is.
+      if (e.pointerType !== "mouse") sys.look.tx = sys.look.ty = 0;
+    };
+    const onLookLeave = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && !sys.hold) sys.look.tx = sys.look.ty = 0;
+    };
+    const onBlur = () => {
+      sys.hold = false; // alt-tab mid-hold: never come back stuck at full boost
+    };
+    wrap.addEventListener("pointermove", onLookMove);
+    wrap.addEventListener("pointerdown", onHoldStart);
+    wrap.addEventListener("pointerup", onHoldEnd);
+    wrap.addEventListener("pointercancel", onHoldEnd);
+    wrap.addEventListener("pointerleave", onLookLeave);
+    window.addEventListener("blur", onBlur);
+
+    // A hidden tab stops rAF on its own, but NOT a playing <video> — pause it
+    // explicitly, and pick it back up if the visitor returns mid-nebula.
+    const onVisibility = () => {
+      if (document.hidden) pauseVideo();
+      else if (sys.scene === "nebula" && sys.raf) playVideo();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     // Pre-bake nebula textures and fetch the plates in the background so the
     // first warp lands instantly.
@@ -1672,9 +1967,12 @@ export default function BlackHoleContact({
       new URLSearchParams(window.location.search).has("nebula")
     ) {
       prepare();
+      loadVideo();
       sys.scene = "nebula";
       sys.nebulaBorn = performance.now();
       setUiScene("nebula");
+      resetControls();
+      playVideo();
       veilRef.current?.(true); // hide the form, same as a real warp-in
     }
 
@@ -1686,12 +1984,37 @@ export default function BlackHoleContact({
       ro.disconnect();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      wrap.removeEventListener("pointermove", onLookMove);
+      wrap.removeEventListener("pointerdown", onHoldStart);
+      wrap.removeEventListener("pointerup", onHoldEnd);
+      wrap.removeEventListener("pointercancel", onHoldEnd);
+      wrap.removeEventListener("pointerleave", onLookLeave);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
       nearIo.disconnect();
+      // Release the video's decoder and buffered data, not just the element:
+      // dropping the src and calling load() is what actually frees them.
+      if (sys.video) {
+        sys.video.pause();
+        sys.video.removeAttribute("src");
+        sys.video.load();
+        sys.video.remove();
+        sys.video = null;
+      }
       prepareRef.current = null;
+      loadVideoRef.current = null;
       sysRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Arriving in the nebula: put keyboard focus on Return. The hole button
+  // that had focus just unmounted, which would otherwise drop focus to
+  // <body> and leave keyboard users with no visible way out (Esc aside).
+  useEffect(() => {
+    if (uiScene === "nebula") returnRef.current?.focus({ preventScroll: true });
+  }, [uiScene]);
 
   // While the nebula owns the viewport, lock page scroll — scrolling the
   // portfolio behind a fullscreen overlay would break the illusion.
@@ -1711,6 +2034,7 @@ export default function BlackHoleContact({
     // Normally already done by the near-viewport observer; this covers a
     // visitor who landed on #contact directly. The 2.5 s warp is the head start.
     prepareRef.current?.();
+    loadVideoRef.current?.(); // the warp is its 2.5 s head start
     sys.warp = performance.now();
     onVeilChange?.(true); // hide the contact content during the plunge
   };
@@ -1718,6 +2042,7 @@ export default function BlackHoleContact({
     const sys = sysRef.current;
     // Ignore clicks while a return trip is already running.
     if (!sys || sys.scene !== "nebula" || sys.warpOut != null) return;
+    sys.hold = false;
     sys.warpOut = performance.now(); // start the return animation
   };
 
@@ -1726,9 +2051,7 @@ export default function BlackHoleContact({
       ref={wrapRef}
       // In the hole scene the backdrop is inert (form stays clickable) and
       // only the cap button accepts clicks. In the nebula scene the whole
-      // backdrop is clickable — mock behaviour: click anywhere to return.
-      // The form still works because it sits ABOVE this layer in the DOM.
-      onClick={uiScene === "nebula" ? leaveNebula : undefined}
+      // backdrop is the LOOK / FLY control surface (listeners in the effect).
       // Nebula = fullscreen takeover: the wrapper jumps from a section
       // backdrop to a fixed overlay above everything (z-[200] > navbar's
       // z-100). The swap happens while the screen is black (end of the
@@ -1736,12 +2059,16 @@ export default function BlackHoleContact({
       // size on the next frame — so the transition is invisible.
       className={
         uiScene === "nebula"
-          ? "pointer-events-auto fixed inset-0 z-[200] cursor-pointer overflow-hidden"
+          ? "pointer-events-auto fixed inset-0 z-[200] cursor-crosshair select-none overflow-hidden"
           : "pointer-events-none absolute inset-0 overflow-hidden"
       }
+      // Long-press is "fly", so the OS must not claim it: no context menu,
+      // no iOS callout, and touch-action none so a drag steers instead of
+      // being taken over by the browser (which would fire pointercancel).
+      onContextMenu={uiScene === "nebula" ? (e) => e.preventDefault() : undefined}
       style={
         uiScene === "nebula"
-          ? undefined
+          ? { touchAction: "none", WebkitTouchCallout: "none" }
           : {
               maskImage:
                 "linear-gradient(to bottom, transparent 0%, black 20%, black 100%)",
@@ -1764,9 +2091,22 @@ export default function BlackHoleContact({
       )}
 
       {!reduced && uiScene === "nebula" && (
-        <p className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 font-mono text-[10px] uppercase tracking-[0.3em] text-white/40">
-          click anywhere to return · esc
-        </p>
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 flex flex-col items-center gap-2 px-4 text-center">
+          <button
+            ref={returnRef}
+            type="button"
+            onClick={leaveNebula}
+            className="pointer-events-auto cursor-pointer rounded-full border border-white/15 bg-black/40 px-4 py-1.5 text-xs font-medium text-white/80 transition-colors hover:border-white/30 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          >
+            ← Return
+          </button>
+          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-white/40">
+            {/* Width, not input type, picks the wording: Tailwind 3 has no
+                pointer-coarse variant, and phones are the narrow screens. */}
+            <span className="hidden sm:inline">move to look · hold to fly · esc to return</span>
+            <span className="sm:hidden">drag to look · hold to fly</span>
+          </p>
+        </div>
       )}
     </div>
   );
