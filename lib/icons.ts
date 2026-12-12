@@ -44,6 +44,7 @@ import {
   FaLinkedin,
   FaPaperPlane,
   FaPhoneAlt,
+  FaCube,
 } from "react-icons/fa";
 import {
   SiPython,
@@ -77,6 +78,7 @@ export const ICONS: Record<string, IconType> = {
   FaJava,
   FaFacebook, FaTwitterSquare, FaInstagram, FaLinkedin,
   FaPaperPlane, FaPhoneAlt,
+  FaCube, // the "3d" works category (supabase/2026-12-12_3d_category_blender_works.sql)
   // Si (Simple Icons / brand logos)
   SiPython, SiTypescript, SiReact, SiNextdotjs, SiNodedotjs,
   SiTailwindcss, SiSelenium, SiDocker, SiGit, SiMysql, SiFirebase,

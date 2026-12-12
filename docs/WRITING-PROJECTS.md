@@ -145,6 +145,27 @@ later is a data change rather than a code change.
 
 ---
 
+## Videos inside the write-up
+
+Markdown has no video syntax, so write a video as an **image whose source is a
+video file** (`.mp4` or `.webm`), and put the poster image in the title slot:
+
+```markdown
+![The full 20-second flight](/images/projects/black-hole/flight.mp4 "/images/projects/black-hole/flight-poster.webp")
+```
+
+`ProjectBody.tsx` turns that into a muted, looping `<video>` with controls.
+The alt text becomes both its accessible name and a small caption under it.
+With a poster, nothing downloads until the visitor presses play. Without one,
+the browser fetches just enough to show the first frame.
+
+Keep videos short and small, like images (they ship with the frontend):
+960×540 H.264 at a few MB is plenty for a write-up. The Blender pipeline
+in `C:\Github\Blender_Project\PortfolioKit\scripts\pk_12_encode.py` makes them.
+`supabase/2026-12-12_3d_category_blender_works.sql` has two worked examples.
+
+---
+
 ## Checking your work
 
 Live site updates within ~60s. If it doesn't:

@@ -17,6 +17,21 @@ import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+// Markdown has no video syntax, so a video is written as an IMAGE whose
+// source is a video file:
+//
+//   ![Alt text](/images/projects/black-hole/flight.mp4 "/images/projects/black-hole/flight-poster.webp")
+//
+// Option A vs B for where the poster comes from:
+//   A) a naming convention (flight.mp4 → flight-poster.webp, found silently)
+//   B) the image TITLE slot, which markdown already has — chosen: it's
+//      visible in the text, so nobody has to know a hidden rule, and a
+//      missing poster is obvious when you read the markdown.
+// Still no raw HTML anywhere: this is a react-markdown component override,
+// so the database can only ever produce this exact <video> markup.
+const VIDEO_SRC = /\.(mp4|webm)([?#].*)?$/i;
+const IMAGE_SRC = /\.(webp|avif|jpe?g|png)([?#].*)?$/i;
+
 /**
  * Why the explicit `components` map instead of Tailwind's typography plugin
  * (`prose` classes)?
@@ -134,6 +149,53 @@ export default function ProjectBody({ markdown }: { markdown: string }) {
               {children}
             </pre>
           ),
+          // Images and videos. Everything here renders INSIDE the <p> that
+          // markdown wraps around a lone image, so only phrasing elements are
+          // allowed: <span> wrappers, not <figure>/<div> (invalid in a <p>,
+          // and React warns about the hydration mismatch it causes).
+          img: ({ src, alt, title }) => {
+            if (typeof src === "string" && VIDEO_SRC.test(src)) {
+              const poster = title && IMAGE_SRC.test(title) ? title : undefined;
+              return (
+                <span className="mt-6 block">
+                  <video
+                    src={src}
+                    poster={poster}
+                    controls
+                    muted
+                    loop
+                    playsInline
+                    // With a poster there's nothing to show before play, so
+                    // download nothing; without one, fetch just enough
+                    // (metadata + first frame) to show a frame.
+                    preload={poster ? "none" : "metadata"}
+                    aria-label={alt || undefined}
+                    className="block aspect-video w-full rounded-xl border border-white/10 bg-black"
+                  />
+                  {alt && (
+                    // Visible caption; hidden from screen readers because the
+                    // same text is already the video's accessible name.
+                    <span aria-hidden="true" className="mt-2 block text-center text-xs text-white/50">
+                      {alt}
+                    </span>
+                  )}
+                </span>
+              );
+            }
+            return (
+              // A plain <img>, not next/image: next/image needs the width and
+              // height up front, and a markdown image doesn't carry them.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={src}
+                alt={alt ?? ""}
+                title={title}
+                loading="lazy"
+                decoding="async"
+                className="mt-6 block w-full rounded-xl border border-white/10"
+              />
+            );
+          },
           hr: () => <hr className="mt-10 border-white/10" />,
           table: ({ children }) => (
             <div className="mt-6 overflow-x-auto">
