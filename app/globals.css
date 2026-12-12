@@ -85,6 +85,33 @@ body {
   to   { transform: translate3d(8%, -10%, 0) scale(1.2); }
 }
 
+/* Hero readability scrim over the nebula video (HeroBackground.tsx).
+   Ink (#06070f) at varying alpha — never grey, never black, so the darkened
+   areas stay the same hue as the rest of the page.
+   - Phones: the headline spans the full width and the orbit sits BELOW it,
+     so the whole frame is dimmed evenly, a bit more at the top (navbar).
+   - md+: text lives in the left 7/12 columns and the orbit on the right, so
+     the scrim is a left→right ramp: dark under the copy, nearly clear behind
+     the orbit where the nebula is the show. */
+.hero-scrim {
+  background:
+    linear-gradient(to bottom, rgba(6, 7, 15, 0.55) 0%, rgba(6, 7, 15, 0) 22%),
+    rgba(6, 7, 15, 0.58);
+}
+@media (min-width: 768px) {
+  .hero-scrim {
+    background:
+      linear-gradient(to bottom, rgba(6, 7, 15, 0.5) 0%, rgba(6, 7, 15, 0) 18%),
+      linear-gradient(
+        to right,
+        rgba(6, 7, 15, 0.86) 0%,
+        rgba(6, 7, 15, 0.72) 32%,
+        rgba(6, 7, 15, 0.3) 62%,
+        rgba(6, 7, 15, 0.12) 100%
+      );
+  }
+}
+
 /* Marquee for tech stack chips — seamless horizontal scroll.
    The trick: duplicate the list and translate -50% so it loops invisibly. */
 .marquee-track {

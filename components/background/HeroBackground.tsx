@@ -1,11 +1,17 @@
-// Server component — no interactivity, just decorative layers.
-// The animation here is pure CSS (see globals.css .aurora class) so we don't
-// need to ship any JavaScript for it. That's the nice thing about CSS motion:
-// no "use client" needed.
+// Server component — mostly static decorative layers.
+//
+// Bottom layer: the Blender nebula loop (<VideoBackdrop/>, a small Client
+// Component). A Server Component may render a Client Component as a child;
+// only VideoBackdrop's code ships to the browser, the rest of this file stays
+// server-only. If HERO_VIDEO is switched off (null in lib/media.ts) the hero
+// falls back to the pure-CSS aurora blobs (globals.css .aurora) it used before.
 //
 // A seeded starfield is rendered at build time so it matches on SSR + client
 // (no hydration flicker). Because the background spans the full hero, stars
 // naturally appear behind the orbit hub too — the whole hero feels like space.
+
+import { HERO_VIDEO } from "@/lib/media";
+import VideoBackdrop from "./VideoBackdrop";
 
 const SEED_STARS = (() => {
   // LCG so stars are deterministic across renders.
@@ -72,11 +78,27 @@ export default function HeroBackground() {
           feel like an "intensified" region of the same universe rather than
           a box with its own background. */}
 
+      {HERO_VIDEO && (
+        <>
+          {/* The nebula is framed with its pillars centre-right, so on narrow
+              (portrait) screens we crop toward the right to keep them in shot. */}
+          <VideoBackdrop asset={HERO_VIDEO} objectPosition="62% 50%" />
+          {/* Readability scrim (see .hero-scrim in globals.css): darkens the
+              text side so the headline keeps WCAG AA contrast over the
+              brightest frame of the loop, and leaves the orbit side vivid. */}
+          <div className="hero-scrim absolute inset-0" />
+        </>
+      )}
+
       {/* Starfield — rendered at the bottom of the stack so it sits BEHIND
           the aurora blobs and the foreground content. Two layers (dim + bright)
-          give a subtle parallax feel. */}
+          give a subtle parallax feel.
+          Over the video they're dimmed: the render already has its own stars,
+          and a second full-strength layer of flat white dots reads as noise
+          (and lands on the copy). At 45% they become a faint twinkle in
+          front of the nebula — which is also what sells the depth. */}
       <svg
-        className="absolute inset-0 h-full w-full"
+        className={`absolute inset-0 h-full w-full ${HERO_VIDEO ? "opacity-[0.45]" : ""}`}
         preserveAspectRatio="none"
         viewBox="0 0 100 100"
       >
@@ -113,9 +135,16 @@ export default function HeroBackground() {
           "aurora" feel. Each blob is an absolutely-positioned div with a
           radial gradient background. Sits ABOVE the stars so colors blend
           over them. */}
-      <div className="aurora aurora-1" />
-      <div className="aurora aurora-2" />
-      <div className="aurora aurora-3" />
+      {/* Only without the video: the rendered nebula already IS the colour
+          field, and blurred blobs on top would just muddy it (and cost three
+          90px-blur layers of GPU compositing for nothing). */}
+      {!HERO_VIDEO && (
+        <>
+          <div className="aurora aurora-1" />
+          <div className="aurora aurora-2" />
+          <div className="aurora aurora-3" />
+        </>
+      )}
 
       {/* Subtle dot grid overlay — gives the hero a 'tech / infra' texture.
           Dialed down (0.08 → 0.05) now that the global background is clean

@@ -1,0 +1,81 @@
+// Pre-rendered Blender media used as page backdrops.
+//
+// Everything here is a plain string table, so it can be imported from Server
+// and Client Components alike (same idea as lib/icons.ts).
+//
+// ── Versioned file names ────────────────────────────────────────────────────
+// Files under /public/media are served with a one-year `immutable` cache
+// header (see next.config.mjs). A browser that has seen
+// hero-nebula-960-v1.mp4 will NEVER ask for it again. So a new render must get
+// a NEW name (-v2, -v3, …) and this file must point at it — never overwrite a
+// file in place, or returning visitors keep the old video for a year.
+//
+// ── Why a `null` switch ─────────────────────────────────────────────────────
+// Setting HERO_VIDEO to null turns the feature off everywhere: the hero falls
+// back to the CSS aurora it had before (HeroBackground checks this). One
+// constant to flip if the video ever misbehaves on some device in the wild.
+
+export type VideoVariant = {
+  /** Smallest viewport width (CSS px) this variant is meant for. */
+  minWidth: number;
+  /** Candidate files, in order of preference. The first one the browser
+   *  says it can play wins (HTMLMediaElement.canPlayType). */
+  sources: { src: string; type: string }[];
+};
+
+export type VideoAsset = {
+  /** Still shown immediately (server-rendered), and kept for visitors who
+   *  get no video at all: reduced motion, Save-Data, 2G. Should be frame 1
+   *  of the loop so the cross-fade into the moving video is invisible. */
+  poster: string;
+  /** Intrinsic size of the poster, used for the <img> width/height so the
+   *  browser can reserve space (no layout shift). */
+  width: number;
+  height: number;
+  /** Sorted by minWidth ascending. */
+  variants: VideoVariant[];
+};
+
+// Hero backdrop: the Nebula loop (Blender, 10 s seamless, 24 fps), recoloured
+// to the site palette by PortfolioKit/scripts/pk_grade.py (variant B).
+//
+// v1 is a PLACEHOLDER encoded from the 960×540 preview frames; the final
+// 1600×900 render adds a desktop variant (minWidth 768) as -v2.
+//
+// MP4 before WebM — Option A vs B:
+//   A) WebM/VP9 first: usually smaller at equal quality, and royalty-free.
+//   B) MP4/H.264 first: plays everywhere with hardware decode (incl. older
+//      iPhones, where VP9 is software-only or missing).
+// Measured on this clip, Blender's H.264 came out SMALLER (0.68 MB vs 0.88 MB)
+// with no visible difference behind the hero's dark scrim, so B wins on both
+// counts. The WebM stays listed as a fallback for browsers without H.264
+// (some Linux Chromium/Firefox builds).
+export const HERO_VIDEO: VideoAsset | null = {
+  poster: "/media/hero/hero-nebula-poster-v1.webp",
+  width: 960,
+  height: 540,
+  variants: [
+    {
+      minWidth: 0,
+      sources: [
+        { src: "/media/hero/hero-nebula-960-v1.mp4", type: 'video/mp4; codecs="avc1.64001F"' },
+        { src: "/media/hero/hero-nebula-960-v1.webm", type: 'video/webm; codecs="vp9"' },
+      ],
+    },
+  ],
+};
+
+/** Pick the source to load for this viewport + browser, or null if none can play. */
+export function pickVideoSource(
+  asset: VideoAsset,
+  viewportWidth: number,
+  canPlay: (type: string) => boolean,
+): string | null {
+  // Largest variant whose breakpoint fits. Uses CSS pixels on purpose: a
+  // phone with DPR 3 is still a small screen on a (probably) metered link,
+  // and a soft-focus nebula hides upscaling well.
+  const variant =
+    [...asset.variants].reverse().find((v) => viewportWidth >= v.minWidth) ??
+    asset.variants[0];
+  return variant?.sources.find((s) => canPlay(s.type))?.src ?? null;
+}
