@@ -12,6 +12,7 @@
 import { useState, type FormEvent } from "react";
 
 import BlackHoleContact from "./background/BlackHoleContact";
+import Tarsier from "./Tarsier";
 import { submitMessage, type ApiContactInfo, type ApiSocialLink } from "@/lib/api";
 
 // Sensible defaults so the section never looks empty if the API is down.
@@ -143,6 +144,31 @@ export default function Contact({
           + Supabase pipeline) under a divider so visitors who prefer not to open
           their mail client can still reach you. */}
       <div className="relative mx-auto mt-20 max-w-[640px]">
+        {/* The tarsier floats in the empty band to the right of the form,
+            tethered toward it, and gives a thumbs-up once a message is sent.
+            xl+ only: below 1280px the band beside the 640px form is narrower
+            than the float image, and on phones there is no free band at all
+            (the user chose "hide on phones" over squeezing him in). Scale
+            0.46 (287px wide) is the largest that still clears the viewport
+            edge at exactly 1280px: form edge 960 + 287 = 1247.
+            Both poses are always mounted and cross-fade on opacity, so the
+            thumbs-up is already loaded when it's needed — no pop-in. They
+            sit inside the veil wrapper, so they also fade out for the warp. */}
+        <div className="pointer-events-none absolute left-full top-1/2 hidden -translate-y-1/2 xl:block">
+          <Tarsier
+            pose="float"
+            scale={0.46}
+            className={`transition-opacity duration-500 ${status === "sent" ? "opacity-0" : "opacity-100"}`}
+          />
+          <Tarsier
+            pose="thumbs"
+            scale={0.46}
+            className={`absolute bottom-0 right-6 transition-opacity duration-500 ${
+              status === "sent" ? "opacity-100" : "opacity-0"
+            }`}
+          />
+        </div>
+
         <div className="mb-7 flex items-center gap-4">
           <span className="h-px flex-1 bg-white/10" />
           <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-white/40">

@@ -73,7 +73,7 @@ PortofolioWebsite/
 ├── app/
 │   ├── page.tsx              ← async Server Component; await fetchContent()
 │   ├── layout.tsx            ← fonts, metadata (SITE_URL, og-image), MotionProvider
-│   ├── not-found.tsx         ← global "Lost in space" 404 (emblem still)
+│   ├── not-found.tsx         ← global "Lost in space" 404 (emblem still + tarsier)
 │   ├── projects/[slug]/      ← per-project page (fetchProject)
 │   └── api/keepalive/route.ts← daily Vercel Cron → API /content (needs CRON_SECRET)
 ├── components/
@@ -87,6 +87,7 @@ PortofolioWebsite/
 │   ├── PortfolioClient.tsx   ← Client filter UI; AnimatePresence default mode
 │   ├── TechMarquee.tsx       ← orbit hub (3D rAF loop); receives orbit_services
 │   ├── MotionProvider.tsx    ← <MotionConfig reducedMotion="user"> wrapper
+│   ├── Tarsier.tsx           ← mascot pose image (scale-based size, zero-g bob)
 │   ├── background/
 │   │   ├── HeroBackground.tsx    ← hero layers: VideoBackdrop + stars + scrim
 │   │   ├── VideoBackdrop.tsx     ← poster-first looping video (see lib/media.ts)
@@ -100,7 +101,7 @@ PortofolioWebsite/
 │   ├── icons3d.ts            ← react-icons name → Blender 3D icon webp (ICON_LOOK switch)
 │   ├── media.ts              ← every Blender video/sprite path in one place
 │   └── works.ts              ← Work view-model + categories + toWork()
-├── public/media/             ← Blender renders (hero/, icons/<look>/, emblem/), versioned -vN
+├── public/media/             ← Blender renders (hero/, icons/<look>/, emblem/, tarsier/), versioned -vN
 ├── Component/                ← SOURCE art for the nebula easter egg (not served)
 │   ├── *.jpeg                ← hand-added plates, on a flat white matte
 │   └── prep_nebula.py        ← keys the matte to alpha → public/images/nebula/
@@ -227,6 +228,11 @@ NOT `localhost`.
   `exports/web/`). Re-render there, then copy into `public/media/` with a
   bumped version. The emblem sprite is 72 frames, 9×8 grid; frame `i` is at
   `background-position: col/(cols-1)·100% row/(rows-1)·100%`.
+  The tarsier lives in `C:\Github\Blender_Project\Tarsier\` (`ts_04_poses.py`
+  renders, `ts_05_export.py` exports). Every pose shares one pixels-per-metre,
+  so size it with `<Tarsier scale>`, not a CSS width. Show at most one
+  tarsier on screen; the Contact one is `xl:` only (no room beside the form
+  below 1280px, and the owner chose to hide it on phones).
 - **`og:image` needs an absolute URL.** `SITE_URL` in `app/layout.tsx` uses
   `NEXT_PUBLIC_SITE_URL`, else Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Without
   both it fell back to `http://localhost:3000` and link previews broke.

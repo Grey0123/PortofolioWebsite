@@ -90,6 +90,24 @@ export const EMBLEM: EmblemAsset | null = {
 // The emblem turned 28°, large, for the site-wide 404 page (app/not-found.tsx).
 export const EMBLEM_404: string | null = "/media/emblem/emblem-404-obsidian-v1.webp";
 
+// The tarsier astronaut, the site's mascot (Blender project Tarsier/:
+// ts_04_poses.py renders, ts_05_export.py crops + compresses). One transparent
+// WebP per pose, all exported at the SAME scale (480 px per metre of
+// character), so <Tarsier scale={0.5}> is the same-sized tarsier in every pose;
+// a wide pose (float + its tether) is simply a wider image. width/height are
+// the files' real pixel sizes, which next/image needs for the aspect ratio.
+// null hides every tarsier on the site.
+export type TarsierPose = "wave" | "float" | "lost" | "telescope" | "thumbs";
+export type PoseImage = { src: string; width: number; height: number };
+
+export const TARSIER: Record<TarsierPose, PoseImage> | null = {
+  wave: { src: "/media/tarsier/tarsier-wave-v1.webp", width: 379, height: 509 },
+  float: { src: "/media/tarsier/tarsier-float-v1.webp", width: 624, height: 514 },
+  lost: { src: "/media/tarsier/tarsier-lost-v1.webp", width: 445, height: 508 },
+  telescope: { src: "/media/tarsier/tarsier-telescope-v1.webp", width: 414, height: 551 },
+  thumbs: { src: "/media/tarsier/tarsier-thumbs-v1.webp", width: 379, height: 512 },
+};
+
 // The nebula you land in after falling into the black hole
 // (components/background/BlackHoleContact.tsx, NEBULA_ART = "blender").
 // Same Blender scene as the hero, but UNGRADED — Nebula.blend's own Hubble

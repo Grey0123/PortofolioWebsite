@@ -11,6 +11,7 @@ import { motion, AnimatePresence, LayoutGroup } from "framer-motion";
 import { FaArrowRight, FaExternalLinkAlt, FaGithub, FaStar } from "react-icons/fa";
 import type { IconType } from "react-icons";
 
+import Tarsier from "./Tarsier";
 import type { ApiCategory } from "@/lib/api";
 import {
   FALLBACK_CATEGORIES,
@@ -129,6 +130,9 @@ export default function PortfolioClient({
       {/* ---------- Empty state ---------- */}
       {visible.length === 0 && (
         <div className="mt-16 rounded-2xl border border-white/10 bg-white/[0.02] px-8 py-12 text-center text-muted">
+          {/* The tarsier scanning the sky for projects — same pose whether
+              the whole list is empty or one category is. */}
+          <Tarsier pose="telescope" scale={0.36} mobileScale={0.3} className="mx-auto mb-6 w-fit" />
           {/* This text is read by VISITORS, not by you. The old copy ("add a
               row to `works` in Supabase") was a developer note that went live
               when the backend was down. Data problems belong in the server
@@ -136,7 +140,7 @@ export default function PortfolioClient({
           <p className="text-lg">
             {works.length === 0
               ? "Projects are on their way — check back soon, or say hi below."
-              : `Nothing here yet — new ${getCategory(active, categories).label.toLowerCase()} work is on the way.`}
+              : `Nothing here yet — new ${getCategory(active, categories).label} work is on the way.`}
           </p>
           {works.length > 0 && (
             <button

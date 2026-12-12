@@ -66,8 +66,8 @@ const config: Config = {
           "0%, 100%": { transform: "translate(0, 0) scale(1)" },
           "50%": { transform: "translate(8%, 6%) scale(1.12)" },
         },
-        // Zero-gravity bob for the pre-rendered 3D pieces (404 emblem, and
-        // later the tarsier). Use it as `motion-safe:animate-floatY` so it
+        // Zero-gravity bob for the pre-rendered 3D pieces (404 emblem, the
+        // tarsier). Use it as `motion-safe:animate-floatY` so it
         // switches off for prefers-reduced-motion.
         floatY: {
           "0%, 100%": { transform: "translateY(0) rotate(-1deg)" },
