@@ -15,6 +15,21 @@ export default function Footer() {
         className="pointer-events-none absolute inset-x-0 top-0 mx-auto h-px max-w-[680px] bg-gradient-to-r from-transparent via-white/15 to-transparent"
       />
       <p>© {year} Nabil Ananta Satria Gaharu. Built with Next.js &amp; Tailwind.</p>
+      {/* Attribution required by CC BY 4.0: the 3D icons are Font Awesome
+          Free glyphs, extruded and rendered in Blender (lib/icons3d.ts).
+          Smaller and dimmer than the line above — a credit, not content. */}
+      <p className="mt-2 text-xs text-muted/60">
+        3D visuals rendered in Blender · Icons based on{" "}
+        <a
+          href="https://fontawesome.com/license/free"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-white/20 underline-offset-2 transition-colors hover:text-white"
+        >
+          Font Awesome Free
+        </a>{" "}
+        (CC BY 4.0)
+      </p>
     </footer>
   );
 }

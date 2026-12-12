@@ -5,8 +5,10 @@
 // page. We accept the services list as a prop so the parent can fetch
 // once and reuse it across the page.
 
+import Image from "next/image";
 import SectionAura from "./background/SectionAura";
 import { getIcon } from "@/lib/icons";
+import { getIcon3D } from "@/lib/icons3d";
 import type { ApiService } from "@/lib/api";
 import type { CSSProperties } from "react";
 
@@ -22,6 +24,8 @@ function ServiceCard({
 }) {
   const { icon, title, tagline, description, tech, color } = service;
   const Icon = getIcon(icon);
+  // Pre-rendered Blender version of the same glyph, if one exists (else flat).
+  const icon3d = getIcon3D(icon);
 
   // Two-digit zero-padded number, e.g. "01", "04". Pure JS — no lib.
   const num = String(index + 1).padStart(2, "0");
@@ -39,14 +43,31 @@ function ServiceCard({
             {num} / {totalNum}
           </span>
           <div
-            className="flex h-14 w-14 items-center justify-center rounded-xl border transition-all duration-500 group-hover:scale-110"
+            className="relative flex h-14 w-14 items-center justify-center rounded-xl border transition-all duration-500 group-hover:scale-110"
             style={{
               backgroundColor: `${color}1a`,
               borderColor: `${color}40`,
               color,
             }}
           >
-            <Icon className="text-2xl" />
+            {icon3d ? (
+              // 64 px inside a 56 px tile: the 3D icon deliberately breaks out
+              // of its frame a little, which is what sells the depth. It's
+              // centred absolutely so the overflow is even on all sides.
+              // alt="" because it's decorative — the card's <h3> names the
+              // service. next/image serves 64 w (1x) / 128 w (2x) copies of
+              // the 512 px master, so phones download ~5 KB, not 25 KB.
+              <Image
+                src={icon3d}
+                alt=""
+                width={64}
+                height={64}
+                sizes="64px"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-16 max-w-none -translate-x-1/2 -translate-y-1/2 drop-shadow-[0_6px_10px_rgba(0,0,0,0.45)]"
+              />
+            ) : (
+              <Icon className="text-2xl" />
+            )}
           </div>
         </div>
 

@@ -421,7 +421,22 @@ function WorkThumbnail({ work, cat }: { work: Work; cat: Category }) {
         `,
       }}
     >
-      <cat.Icon className="text-6xl text-white/10" />
+      {cat.icon3d ? (
+        // The 3D render is the placeholder "art" until a real screenshot
+        // exists. Full opacity (unlike the flat icon's faint watermark): it
+        // has its own shading, so it reads as an object, not as UI chrome.
+        // 112 px CSS -> next/image serves 112/224 w copies of the 512 master.
+        <Image
+          src={cat.icon3d}
+          alt=""
+          width={112}
+          height={112}
+          sizes="112px"
+          className="pointer-events-none h-28 w-28 drop-shadow-[0_14px_22px_rgba(0,0,0,0.55)]"
+        />
+      ) : (
+        <cat.Icon className="text-6xl text-white/10" />
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import type { IconType } from "react-icons";
 import { FaCode } from "react-icons/fa";
 import type { ApiCategory, ApiWork } from "./api";
 import { getIcon } from "./icons";
+import { getIcon3D } from "./icons3d";
 
 /* ------------------------------------------------------------------
  * Categories
@@ -36,6 +37,10 @@ export type Category = {
   label: string;
   color: string;
   Icon: IconType;
+  // Pre-rendered Blender version of the same icon (lib/icons3d.ts), used as
+  // the big placeholder on cards without a screenshot. Optional so code that
+  // builds a Category by hand doesn't have to know about it.
+  icon3d?: string | null;
 };
 
 /**
@@ -45,11 +50,11 @@ export type Category = {
  * original hardcoded set.
  */
 export const FALLBACK_CATEGORIES: Category[] = [
-  { id: "data",       label: "Data Engineering", color: "#00b7ff", Icon: getIcon("FaDatabase") },
-  { id: "automation", label: "Automation",       color: "#ff30ff", Icon: getIcon("FaRobot") },
-  { id: "ai",         label: "AI / ML",          color: "#ffa94d", Icon: getIcon("FaBrain") },
-  { id: "analytics",  label: "Analytics",        color: "#9d7bff", Icon: getIcon("FaChartLine") },
-  { id: "web",        label: "Web",              color: "#ff004f", Icon: getIcon("FaCode") },
+  { id: "data",       label: "Data Engineering", color: "#00b7ff", Icon: getIcon("FaDatabase"),  icon3d: getIcon3D("FaDatabase") },
+  { id: "automation", label: "Automation",       color: "#ff30ff", Icon: getIcon("FaRobot"),     icon3d: getIcon3D("FaRobot") },
+  { id: "ai",         label: "AI / ML",          color: "#ffa94d", Icon: getIcon("FaBrain"),     icon3d: getIcon3D("FaBrain") },
+  { id: "analytics",  label: "Analytics",        color: "#9d7bff", Icon: getIcon("FaChartLine"), icon3d: getIcon3D("FaChartLine") },
+  { id: "web",        label: "Web",              color: "#ff004f", Icon: getIcon("FaCode"),      icon3d: getIcon3D("FaCode") },
 ];
 
 // Neutral fallback for a work whose category id matches no known category
@@ -68,6 +73,7 @@ export function toCategory(api: ApiCategory): Category {
     label: api.label,
     color: api.color,
     Icon: getIcon(api.icon),
+    icon3d: getIcon3D(api.icon),
   };
 }
 
