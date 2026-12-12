@@ -79,8 +79,18 @@ const serif = Instrument_Serif({
 // real domain (e.g. https://nabilgaharu.com). The metadataBase is what makes
 // relative image paths (like "/images/og-image.png" below) resolve to absolute
 // URLs in the OG tags — which OG/Twitter scrapers REQUIRE.
+//
+// Fallback order matters. NEXT_PUBLIC_SITE_URL was never set on Vercel, so
+// the old `?? "http://localhost:3000"` shipped to production: every shared
+// link previewed with og:image = http://localhost:3000/... (found Dec 2026).
+// VERCEL_PROJECT_PRODUCTION_URL is a system variable Vercel sets on every
+// build — the project's production domain without "https://" — so the tags
+// are right even when nobody remembers to configure anything.
 const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  process.env.NEXT_PUBLIC_SITE_URL ??
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "http://localhost:3000");
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -120,9 +130,12 @@ export const metadata: Metadata = {
   },
 
   // ---- Open Graph (Facebook, LinkedIn, Slack, Discord, etc.) -------------
-  // Spec: https://ogp.me/ — `image` should ideally be 1200x630 PNG/JPG.
-  // Until you make a dedicated og-image.png, profile.png is a sensible
-  // stand-in; swap when you have one.
+  // Spec: https://ogp.me/ — `image` should be 1200x630 PNG/JPG.
+  // og-image.jpg is a real 1200x630 card made by PortfolioKit
+  // (pk_42_og_404.py): the 3D NG emblem over the hero's nebula. It replaced
+  // profile.png, which was a portrait squeezed into a landscape slot.
+  // A plain JPG in /public (not /media) on purpose: scrapers cache it by URL
+  // on their side, and some ignore Cache-Control entirely.
   openGraph: {
     type: "website",
     locale: "en_US",
@@ -134,10 +147,10 @@ export const metadata: Metadata = {
       "and modern web development.",
     images: [
       {
-        url: "/images/profile.png",
+        url: "/og-image.jpg",
         width: 1200,
         height: 630,
-        alt: "Nabil Gaharu portrait",
+        alt: "The NG emblem in 3D over a nebula — Nabil Gaharu",
       },
     ],
   },
@@ -151,7 +164,7 @@ export const metadata: Metadata = {
     description:
       "Portfolio of Nabil Gaharu — data pipelines, QA automation, AI, " +
       "and modern web development.",
-    images: ["/images/profile.png"],
+    images: ["/og-image.jpg"],
   },
 
   // Hint to search engines. "index, follow" is the default — being explicit

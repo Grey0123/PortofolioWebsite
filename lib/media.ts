@@ -40,7 +40,7 @@ export type VideoAsset = {
 // to the site palette by PortfolioKit/scripts/pk_grade.py (variant B).
 //
 // v1 is a PLACEHOLDER encoded from the 960×540 preview frames; the final
-// 1600×900 render adds a desktop variant (minWidth 768) as -v2.
+// 1280×720 render adds a desktop variant (minWidth 768) as -v2.
 //
 // MP4 before WebM — Option A vs B:
 //   A) WebM/VP9 first: usually smaller at equal quality, and royalty-free.
@@ -64,6 +64,31 @@ export const HERO_VIDEO: VideoAsset | null = {
     },
   ],
 };
+
+// The 3D NG emblem at the centre of the services orbit (components/hero/
+// EmblemCore.tsx), rendered by PortfolioKit/scripts/pk_40_emblem.py from the
+// logo redrawn as vectors, in the "obsidian" material (same family as the
+// 3D icons). `front` is the still (transparent WebP, square); `sprite` is the
+// drag-to-spin turntable packed by pk_41_sprite.py — frame i is the emblem
+// turned i × (360 / frames) degrees, laid out left→right, top→bottom.
+// Same null switch as above: null hides it and the hub shows the flat icon.
+export type EmblemAsset = {
+  front: string;
+  sprite?: { src: string; frames: number; cols: number; rows: number };
+};
+
+export const EMBLEM: EmblemAsset | null = {
+  front: "/media/emblem/emblem-front-obsidian-v1.webp",
+  sprite: {
+    src: "/media/emblem/emblem-spin-obsidian-v1.webp",
+    frames: 72,
+    cols: 9,
+    rows: 8,
+  },
+};
+
+// The emblem turned 28°, large, for the site-wide 404 page (app/not-found.tsx).
+export const EMBLEM_404: string | null = "/media/emblem/emblem-404-obsidian-v1.webp";
 
 /** Pick the source to load for this viewport + browser, or null if none can play. */
 export function pickVideoSource(

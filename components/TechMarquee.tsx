@@ -26,6 +26,8 @@ import type { IconType } from "react-icons";
 
 import { getIcon } from "@/lib/icons";
 import type { ApiOrbitService } from "@/lib/api";
+import { EMBLEM } from "@/lib/media";
+import EmblemCore from "@/components/hero/EmblemCore";
 
 /* ============================================================
  * INTERNAL TYPES
@@ -287,7 +289,13 @@ function ServicesHub({
   onClick: () => void;
 }) {
   const Icon = service.Icon;
-  const hubPct = (150 / SIZE) * 100;
+  // With the 3D emblem as the core the hub grows from 150 to 180 (of 720):
+  // the emblem is a logo, and below ~40 px on phones it stops reading as
+  // one. Still far inside the selector ring (38 % radius) and the first
+  // orbit (280), so nothing else moves.
+  const hubPct = ((EMBLEM ? 180 : 150) / SIZE) * 100;
+  // Lets the emblem listen for ←/→ while this button has keyboard focus.
+  const buttonRef = useRef<HTMLButtonElement>(null);
   return (
     <div
       className="pointer-events-none absolute left-1/2 top-1/2 z-30 flex items-center justify-center"
@@ -317,6 +325,7 @@ function ServicesHub({
           swallow stray clicks. whileTap adds a tactile press so a real click
           reads as distinct from a passing hover. */}
       <motion.button
+        ref={buttonRef}
         type="button"
         onClick={onClick}
         animate={{ scale: isOpen ? 1.08 : 1 }}
@@ -336,7 +345,17 @@ function ServicesHub({
           className="pointer-events-none flex h-[78%] w-[78%] items-center justify-center rounded-full bg-[#0a0a14]"
           style={{ boxShadow: `inset 0 0 18px ${service.color}77` }}
         >
-          <Icon className="text-xl md:text-2xl" style={{ color: service.color }} />
+          {EMBLEM ? (
+            // The emblem is the core; the selected service's icon moves to
+            // the label chip under the orbit. Slightly larger than the dark
+            // disc so it sits ON the hub rather than inside a hole.
+            <EmblemCore
+              keyboardTarget={buttonRef}
+              className="h-[104%] w-[104%] shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.6)]"
+            />
+          ) : (
+            <Icon className="text-xl md:text-2xl" style={{ color: service.color }} />
+          )}
         </div>
       </motion.button>
     </div>
@@ -729,10 +748,19 @@ export function OrbitSystem({ services: apiServices }: { services?: ApiOrbitServ
               className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/65 px-4 py-1.5 backdrop-blur-md"
               style={{ boxShadow: `0 0 22px ${selectedService.color}55` }}
             >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: selectedService.color }}
-              />
+              {EMBLEM ? (
+                // The service icon lives here now (the hub shows the emblem).
+                <selectedService.Icon
+                  className="text-[13px]"
+                  style={{ color: selectedService.color }}
+                  aria-hidden
+                />
+              ) : (
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: selectedService.color }}
+                />
+              )}
               <span className="text-xs font-semibold text-white">
                 {selectedService.name}
               </span>
