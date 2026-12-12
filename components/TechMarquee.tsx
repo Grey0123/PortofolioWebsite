@@ -511,8 +511,24 @@ export function OrbitSystem({ services: apiServices }: { services?: ApiOrbitServ
 
   useEffect(() => {
     const reduced = prefersReducedMotion();
+    const wrap = wrapRef.current;
     let raf = 0;
     let last = performance.now();
+
+    // Run the loop only while the orbit is (nearly) on screen. A rAF loop
+    // keeps firing 60x a second for the whole visit otherwise — writing
+    // transforms nobody can see while the visitor reads the sections below.
+    // (Hidden TABS are already handled: browsers pause rAF there by
+    // themselves. Scrolled-away content is not — that's on us.)
+    const start = () => {
+      if (raf) return;
+      last = performance.now(); // no giant dt jump after a long pause
+      raf = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    };
 
     const tick = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.05);
@@ -545,8 +561,21 @@ export function OrbitSystem({ services: apiServices }: { services?: ApiOrbitServ
 
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+
+    const io =
+      wrap && typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            ([entry]) => (entry.isIntersecting ? start() : stop()),
+            { rootMargin: "100px" },
+          )
+        : null;
+    if (io && wrap) io.observe(wrap);
+    else start(); // no observer support: behave exactly as before
+
+    return () => {
+      stop();
+      io?.disconnect();
+    };
   }, [assignments]);
 
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {

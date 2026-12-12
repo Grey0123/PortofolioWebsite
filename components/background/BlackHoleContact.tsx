@@ -424,6 +424,18 @@ function makeRayTex(size: number, seed: number, count = 30): HTMLCanvasElement {
   return out;
 }
 
+// Only bake what the current flags actually READ. With PROCEDURAL_GAS off,
+// L() returns before touching its texture, so the ten fBm layers would be
+// baked (hundreds of ms of main-thread noise math) and never drawn; the
+// nebula only samples `rays` (light starburst) and `grain` (film grain).
+// Flip PROCEDURAL_GAS back on and the full list comes back automatically.
+function neededTexList(): [string, () => HTMLCanvasElement][] {
+  const all = nebTexList();
+  return PROCEDURAL_GAS
+    ? all
+    : all.filter(([name]) => name === "rays" || name === "grain");
+}
+
 // The mock's full texture list (_nebTexList) — names and stops verbatim.
 function nebTexList(): [string, () => HTMLCanvasElement][] {
   return [
@@ -501,6 +513,9 @@ export default function BlackHoleContact({
   // latest callback without re-running the effect.
   const veilRef = useRef(onVeilChange);
   veilRef.current = onVeilChange;
+  // Set by the effect below; lets the click handler guarantee the nebula
+  // assets are being prepared even if the visitor jumped straight here.
+  const prepareRef = useRef<(() => void) | null>(null);
 
   const [uiScene, setUiScene] = useState<"hole" | "nebula">("hole");
   const [reduced, setReduced] = useState(false);
@@ -918,7 +933,7 @@ export default function BlackHoleContact({
 
     /* ---------- nebula scene (mock's _initNebula/_nebulaFrame) ---------- */
     const buildNebulaTexAsync = () => {
-      const list = nebTexList();
+      const list = neededTexList();
       const wip = sys.texWip || (sys.texWip = {});
       let i = 0;
       const step = () => {
@@ -963,7 +978,7 @@ export default function BlackHoleContact({
     const buildNebulaTexSync = () => {
       if (sys.nebTex) return;
       const wip = sys.texWip || (sys.texWip = {});
-      for (const [name, fn] of nebTexList()) if (!wip[name]) wip[name] = fn();
+      for (const [name, fn] of neededTexList()) if (!wip[name]) wip[name] = fn();
       sys.nebTex = wip;
     };
 
@@ -1611,13 +1626,38 @@ export default function BlackHoleContact({
     };
     window.addEventListener("keydown", onKey);
 
-    // Pre-bake nebula textures and fetch the painted plates in the background
-    // so the first warp lands instantly. Both are deferred past mount: the
-    // contact section is below the fold, and neither the bake (CPU) nor the
-    // plates (~700KB for the three enabled ones) should compete with the
-    // initial page render.
-    const bakeTimer = window.setTimeout(buildNebulaTexAsync, 300);
-    const plateTimer = window.setTimeout(loadPlates, 300);
+    // Pre-bake nebula textures and fetch the plates in the background so the
+    // first warp lands instantly.
+    //
+    // WHEN matters. This used to run on a 300 ms timer after mount — i.e. on
+    // EVERY home-page visit, for every visitor, even the ones who read the
+    // hero and leave. That's ~700 KB of plates plus main-thread texture work
+    // spent on an easter egg most people never open.
+    //
+    // Now `prepare()` runs once, on whichever comes first:
+    //   1. Contact gets within ~1000 px of the viewport (the visitor is
+    //      scrolling toward it — plenty of lead time for the bake + download);
+    //   2. the visitor clicks the hole (guarantee: prepareRef in enterHole);
+    //   3. the dev `?nebula` shortcut below.
+    // Reduced-motion visitors never see the warp (the button isn't rendered),
+    // so they never pay for it at all.
+    let prepared = false;
+    const prepare = () => {
+      if (prepared || prefersReduced) return;
+      prepared = true;
+      buildNebulaTexAsync();
+      loadPlates();
+    };
+    prepareRef.current = prepare;
+    const nearIo = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0].isIntersecting) return;
+        prepare();
+        nearIo.disconnect(); // one-shot: nothing left to watch for
+      },
+      { rootMargin: "1000px 0px" },
+    );
+    nearIo.observe(wrap);
 
     // DEV SHORTCUT: `?nebula=1` boots straight into the nebula scene, skipping
     // the scroll-down-and-click-the-hole ritual. Iterating on the nebula is
@@ -1631,6 +1671,7 @@ export default function BlackHoleContact({
       !prefersReduced &&
       new URLSearchParams(window.location.search).has("nebula")
     ) {
+      prepare();
       sys.scene = "nebula";
       sys.nebulaBorn = performance.now();
       setUiScene("nebula");
@@ -1645,8 +1686,8 @@ export default function BlackHoleContact({
       ro.disconnect();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("keydown", onKey);
-      window.clearTimeout(bakeTimer);
-      window.clearTimeout(plateTimer);
+      nearIo.disconnect();
+      prepareRef.current = null;
       sysRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1667,6 +1708,9 @@ export default function BlackHoleContact({
   const enterHole = () => {
     const sys = sysRef.current;
     if (!sys || sys.reduced || sys.scene !== "hole" || sys.warp != null) return;
+    // Normally already done by the near-viewport observer; this covers a
+    // visitor who landed on #contact directly. The 2.5 s warp is the head start.
+    prepareRef.current?.();
     sys.warp = performance.now();
     onVeilChange?.(true); // hide the contact content during the plunge
   };

@@ -10,6 +10,7 @@ import {
 } from "next/font/google";
 import "./globals.css";
 import PageBackground from "@/components/background/PageBackground";
+import MotionProvider from "@/components/MotionProvider";
 
 // next/font auto-optimizes Google Fonts: no <link> tag, no FOIT.
 const poppins = Poppins({
@@ -178,7 +179,7 @@ export default function RootLayout({
             Portfolio → Travel → Contact, giving the whole page a single
             cohesive "universe". */}
         <PageBackground />
-        {children}
+        <MotionProvider>{children}</MotionProvider>
       </body>
     </html>
   );
