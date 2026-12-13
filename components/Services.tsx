@@ -127,8 +127,8 @@ export default function Services({ services }: { services?: ApiService[] }) {
             Services tailored to the problem
           </h2>
           <p className="mt-2 max-w-2xl text-muted">
-            I work across the stack — from databases and automation to AI and
-            interfaces. Here&apos;s where I can plug in on your project.
+            I&apos;ve worked on databases, test automation, backends and front
+            ends. Here&apos;s where I can help.
           </p>
         </div>
 

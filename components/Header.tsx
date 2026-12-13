@@ -56,9 +56,9 @@ export default function Header({
             </p>
 
             <p className="mt-6 max-w-xl text-base text-muted md:text-lg">
-              I build data-driven solutions and reliable software — from
-              analytics dashboards and automated QA pipelines to AI-powered
-              apps.
+              At work I&apos;ve built test automation, Java and .NET backends,
+              and data reports. In my own time I build apps, from a budgeting
+              app to a manga translator. You&apos;ll find them below.
             </p>
 
             <div className="mt-10 flex flex-wrap gap-4">

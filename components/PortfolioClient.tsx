@@ -79,8 +79,8 @@ export default function PortfolioClient({
         <div>
           <h2 className="text-4xl font-semibold md:text-6xl">My Work</h2>
           <p className="mt-4 max-w-2xl text-muted">
-            A selection of projects across data engineering, automation, and
-            AI. Filter by category or browse everything.
+            Projects from work and from my own time: data, automation, AI,
+            web and apps. Filter by category or browse everything.
           </p>
         </div>
 

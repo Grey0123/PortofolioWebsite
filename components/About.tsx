@@ -115,10 +115,12 @@ export default function About({
           </h2>
 
           <p className="mt-6 max-w-[610px] text-[16.5px] leading-relaxed text-muted">
-            I&apos;m dedicated to continuous learning and adaptability — known
-            for my diligence and ability to pick things up quickly. I thrive
-            equally on independent problem-solving and team collaboration,
-            always focused on both the craft and the outcome.
+            I studied computer science at Bina Nusantara University. Since
+            then I&apos;ve written test automation at Blibli.com, worked across
+            Java, data and business analysis at Cygnet Pericon, and now build
+            .NET applications at PT Nexia Indonesia. Switching roles taught me
+            to pick up new tools fast. I also like building things I&apos;ll
+            actually use, and most of the projects below started that way.
           </p>
 
           <div className="mt-8 h-px bg-white/[0.08]" />
