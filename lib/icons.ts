@@ -45,6 +45,36 @@ import {
   FaPaperPlane,
   FaPhoneAlt,
   FaCube,
+  // Feature tiles on app-layout project pages (works.features in
+  // supabase/2026-12-13_new_projects_app_layout.sql). One import per icon
+  // the SQL names — a name missing here silently falls back to FaCode.
+  FaBell,
+  FaLock,
+  FaChartPie,
+  FaPalette,
+  FaClipboardList,
+  FaCrosshairs,
+  FaBolt,
+  FaCalendarAlt,
+  FaUserFriends,
+  FaLayerGroup,
+  FaSlidersH,
+  FaEye,
+  FaShieldAlt,
+  FaHeartbeat,
+  FaPlay,
+  FaLightbulb,
+  FaExclamationTriangle,
+  FaBook,
+  FaFilePdf,
+  FaLanguage,
+  FaTerminal,
+  FaCalendarDay,
+  FaMagic,
+  FaSyncAlt,
+  FaListUl,
+  FaCrop,
+  FaUserSecret,
 } from "react-icons/fa";
 import {
   SiPython,
@@ -79,6 +109,12 @@ export const ICONS: Record<string, IconType> = {
   FaFacebook, FaTwitterSquare, FaInstagram, FaLinkedin,
   FaPaperPlane, FaPhoneAlt,
   FaCube, // the "3d" works category (supabase/2026-12-12_3d_category_blender_works.sql)
+  // app-layout feature tiles (supabase/2026-12-13_new_projects_app_layout.sql)
+  FaBell, FaLock, FaChartPie, FaPalette, FaClipboardList, FaCrosshairs,
+  FaBolt, FaCalendarAlt, FaUserFriends, FaLayerGroup, FaSlidersH, FaEye,
+  FaShieldAlt, FaHeartbeat, FaPlay, FaLightbulb, FaExclamationTriangle,
+  FaBook, FaFilePdf, FaLanguage, FaTerminal, FaCalendarDay, FaMagic,
+  FaSyncAlt, FaListUl, FaCrop, FaUserSecret,
   // Si (Simple Icons / brand logos)
   SiPython, SiTypescript, SiReact, SiNextdotjs, SiNodedotjs,
   SiTailwindcss, SiSelenium, SiDocker, SiGit, SiMysql, SiFirebase,

@@ -47,6 +47,8 @@ import { FaArrowLeft, FaGithub, FaStar } from "react-icons/fa";
 
 import ProjectBody from "@/components/ProjectBody";
 import ProjectScreenshots from "@/components/project/ProjectScreenshots";
+import AppFeatures from "@/components/project/AppFeatures";
+import AppHero from "@/components/project/AppHero";
 import ProjectTabs, { type ProjectTab } from "@/components/project/ProjectTabs";
 import RepoActivity from "@/components/project/RepoActivity";
 import RepoFileList from "@/components/project/RepoFileList";
@@ -224,6 +226,20 @@ export default async function ProjectPage({
     ? demoUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")
     : null;
 
+  // ── TWO LAYOUTS, ONE PAGE ─────────────────────────────────────────
+  // `layout` comes from the works row. "app" swaps the GitHub-style hero for
+  // a landing-page one (device render + pitch), adds feature tiles, and
+  // moves the gallery out of its tab to full width under the features.
+  // Everything else — nav, write-up, sidebar — is shared.
+  //
+  // Option A was a second route (/apps/[slug]); Option B is this branch.
+  // B wins because the two layouts share ~70% of the page: a second route
+  // would duplicate the nav, metadata, static params and sidebar, and every
+  // later fix would have to land twice. `undefined` (an older backend that
+  // doesn't send the field) means "repo", so nothing changes until a row
+  // opts in.
+  const isApp = project.layout === "app";
+
   /* ---- tabs ------------------------------------------------------
    * Built from what actually exists rather than hard-coded to three.
    * A project with no repo and no screenshots gets a single README tab,
@@ -240,7 +256,9 @@ export default async function ProjectPage({
     });
   }
 
-  if (project.images.length > 0) {
+  // App pages show the gallery full-width under the hero instead, so a
+  // Screenshots tab there would be the same pictures twice.
+  if (project.images.length > 0 && !isApp) {
     tabs.push({
       id: "screenshots",
       label: "Screenshots",
@@ -265,9 +283,14 @@ export default async function ProjectPage({
     });
   }
 
+  // The write-up is the same markdown on both layouts, but "README.md" only
+  // makes sense dressed as a repo. On an app page it's the case study, and
+  // the card on the home page already says "Case study →", so the names
+  // match from click to page. The id stays "readme" so existing #readme
+  // links keep working.
   tabs.push({
     id: "readme",
-    label: "README",
+    label: isApp ? "Case study" : "README",
     content: (
       <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.012]">
         <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.025] px-5 py-3">
@@ -284,7 +307,7 @@ export default async function ProjectPage({
               <path d="M9 1.75H3.75c-.55 0-1 .45-1 1v10.5c0 .55.45 1 1 1h8.5c.55 0 1-.45 1-1V5.5L9 1.75Z" />
               <path d="M9 1.75V5.5h4" />
             </svg>
-            README.md
+            {isApp ? "Case study" : "README.md"}
           </span>
           {/* The mockup shows a static "Raw · Blame" caption here. Since we
               know the owner, repo, and default branch, these can be the real
@@ -329,7 +352,32 @@ export default async function ProjectPage({
   });
 
   return (
-    <main className="relative overflow-clip">
+    <main
+      className="relative overflow-clip"
+      // ── PER-PROJECT ACCENT TINTING (TODO.md item 7) ──────────────────
+      // The category colour is published as a CSS custom property on the
+      // page root, then read by the hero glow and the topic chips below.
+      //
+      // Why a CSS variable rather than passing `category.color` to each
+      // element: a custom property CASCADES. One declaration here reaches
+      // any descendant, including ones nested inside components that would
+      // otherwise need a colour prop threaded down through them. It's the
+      // one styling job inline styles do better than props.
+      //
+      // The scope is deliberately narrow — glow and chips only. TODO item 6
+      // says keep ONE accent dominant, and that's still #ff004f: the nav
+      // button, the title's full stop, the tab underline, and every focus
+      // ring stay brand-coloured. The category tint is atmosphere, so a Data
+      // project feels cyan and an Automation project feels magenta without
+      // either becoming a different site.
+      //
+      // NOT tinted, on purpose: the language bar. Those colours are
+      // Linguist's — the same blue that means "TypeScript" on GitHub means
+      // it here. Recolouring them to match a category would throw away real
+      // information in exchange for visual tidiness, which is a bad trade
+      // even though item 7 lists it.
+      style={{ "--project-accent": category.color } as React.CSSProperties}
+    >
       {/* ================= NAVBAR ================= */}
       {/* Sticky, not fixed. `sticky top-0` keeps the bar in normal document
           flow, so the content below starts under it automatically. `fixed`
@@ -396,6 +444,44 @@ export default async function ProjectPage({
 
       <div className="mx-auto max-w-[1200px] px-5 sm:px-7">
         {/* ================= HERO ================= */}
+        {isApp ? (
+          <>
+            <AppHero
+              title={project.title}
+              description={project.description}
+              year={project.year}
+              featured={Boolean(project.featured)}
+              category={category}
+              topics={topics}
+              heroImage={project.hero_image ?? project.image ?? null}
+              demoUrl={demoUrl}
+              github={project.github ?? null}
+            />
+
+            <AppFeatures features={project.features ?? []} />
+
+            {project.images.length > 0 && (
+              <section
+                aria-labelledby="screens-heading"
+                className="border-t border-white/[0.06] py-10"
+              >
+                <div className="mb-5 flex items-baseline gap-3">
+                  <h2
+                    id="screens-heading"
+                    className="font-mono text-[11px] uppercase tracking-[0.18em] text-white/40"
+                  >
+                    Screens
+                  </h2>
+                  <span className="font-mono text-[11.5px] text-white/30">
+                    {project.images.length} image
+                    {project.images.length === 1 ? "" : "s"} · click to enlarge
+                  </span>
+                </div>
+                <ProjectScreenshots images={project.images} title={project.title} />
+              </section>
+            )}
+          </>
+        ) : (
         <section className="relative overflow-hidden py-10 sm:py-12">
           {/* Aurora wash. `pointer-events-none` matters: without it this
               invisible blurred ellipse sits on top of the hero and eats
@@ -407,8 +493,13 @@ export default async function ProjectPage({
           <div
             className="pointer-events-none absolute -left-[14%] -top-1/2 h-[190%] w-[44%] rounded-full opacity-[0.26] blur-[110px] motion-safe:animate-auroraDrift"
             style={{
+              // The gradient's own `transparent` stop does the fading, so
+              // the colour goes in raw. Opacity is handled by the element's
+              // `opacity-[0.26]` class rather than baked into the colour —
+              // which keeps this working whatever format `category.color`
+              // arrives in from the database (hex, rgb(), or a named colour).
               background:
-                "radial-gradient(circle, #ff004f 0%, transparent 65%)",
+                "radial-gradient(circle, var(--project-accent) 0%, transparent 65%)",
             }}
             aria-hidden="true"
           />
@@ -502,7 +593,27 @@ export default async function ProjectPage({
                   {topics.map((topic) => (
                     <li
                       key={topic}
-                      className="rounded-full border border-[#00b7ff]/30 bg-[#00b7ff]/[0.08] px-[11px] py-1 font-mono text-[11.5px] text-[#79c0ff]"
+                      className="rounded-full border px-[11px] py-1 font-mono text-[11.5px]"
+                      // The mockup hard-codes these chips cyan. Deriving them
+                      // from the category instead means the chips agree with
+                      // the category pill a few lines above — with a fixed
+                      // cyan, a magenta "Automation" project had two
+                      // unrelated accent colours competing in one hero.
+                      //
+                      // The three color-mix values are doing the work of a
+                      // hand-picked palette: 90% of the hue for text (bright
+                      // enough to read on near-black), 35% for the border,
+                      // and 10% for the fill. Same relationship at any input
+                      // colour, so a category added in the dashboard later
+                      // looks right without anyone tuning it.
+                      style={{
+                        color:
+                          "color-mix(in srgb, var(--project-accent) 90%, white)",
+                        borderColor:
+                          "color-mix(in srgb, var(--project-accent) 35%, transparent)",
+                        backgroundColor:
+                          "color-mix(in srgb, var(--project-accent) 10%, transparent)",
+                      }}
                     >
                       {topic}
                     </li>
@@ -539,6 +650,7 @@ export default async function ProjectPage({
             )}
           </div>
         </section>
+        )}
 
         {/* ================= LANGUAGE BAR + ACTIVITY ================= */}
         {repo && (repo.languages.length > 0 || repo.activity.length > 0) && (

@@ -77,6 +77,16 @@ class ProjectImage(BaseModel):
     caption: Optional[str] = None
 
 
+class ProjectFeature(BaseModel):
+    """One tile in the "what it does" strip of an app-layout project page."""
+
+    # A react-icons NAME, resolved on the frontend by lib/icons.ts — the same
+    # string-not-component rule as every other icon in the database.
+    icon: str
+    title: str
+    body: str
+
+
 class ProjectDetail(Work):
     """
     The full project, returned by GET /works/{slug} — one project per request.
@@ -96,6 +106,26 @@ class ProjectDetail(Work):
     # Ordered by sort_order. Defaults to [] so a project with no gallery
     # validates fine.
     images: list[ProjectImage] = []
+
+    # ── App layout (supabase/2026-12-13_new_projects_app_layout.sql) ──────
+    # "repo" = the GitHub-style page every project had so far; "app" = a
+    # landing-page hero (device render, pitch, feature tiles) for things
+    # people USE rather than read the code of.
+    #
+    # Why every new field has a default: this model is the contract for rows
+    # written before those columns existed AND for a backend deployed before
+    # the SQL has run. A default turns "column missing" into "repo layout,
+    # no features" instead of a 500. Literal (not str) makes a typo in the
+    # dashboard fail loudly here rather than silently render the wrong page.
+    layout: Literal["repo", "app"] = "repo"
+    # Transparent device render for the app hero. `image` stays the card
+    # cover (a flat 4:3 picture); the hero wants the object with no
+    # background so it floats over the page's aurora.
+    hero_image: Optional[str] = None
+    # Optional, NOT `list = []`: the jsonb column is NULL on most rows, and
+    # Pydantic rejects an explicit None for a non-optional list. A default
+    # only applies when the key is ABSENT, not when it's present-but-null.
+    features: Optional[list[ProjectFeature]] = None
 
 
 # =============================================================

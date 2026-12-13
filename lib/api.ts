@@ -138,12 +138,25 @@ export type ApiProjectImage = {
  * api/schemas.py, which subclasses Work — so we extend ApiWork here for the
  * same reason: the two can't drift apart on the shared fields.
  */
+/** One "what it does" tile on an app-layout project page. */
+export type ApiProjectFeature = {
+  icon: string; // react-icons name, resolved via lib/icons.ts
+  title: string;
+  body: string;
+};
+
 export type ApiProjectDetail = ApiWork & {
   body_md?: string | null;
   role?: string | null;
   timeframe?: string | null;
   outcome?: string | null;
   images: ApiProjectImage[];
+  // App layout (see ProjectDetail in api/schemas.py). All optional on this
+  // side too: a backend deployed before these fields existed simply omits
+  // them, and `undefined` must mean the same as "repo".
+  layout?: "repo" | "app";
+  hero_image?: string | null;
+  features?: ApiProjectFeature[] | null;
 };
 
 export type ApiRotatingRole = { label: string };
